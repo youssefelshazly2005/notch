@@ -6,6 +6,7 @@ import type { BuildJob } from "@/server/build-job-types";
 import { TreePreview } from "./KnowledgeTree";
 import { HierarchicalKnowledgeMap } from "./HierarchicalKnowledgeMap";
 import { type Catalog } from "./structure";
+import { recoverableBuildProposals } from "@/lib/build-review";
 
 type Lang = "ar" | "en";
 type Edge = {
@@ -121,9 +122,9 @@ export function BuildStudio({
   );
   const reviewJob = async (job: BuildJob) => {
     const knowledge = await scopedRequest("/api/knowledge");
-    const docs = new Map(job.documents.map(d => [d.proposalId, d.title]));
-    const found: Proposal[] = knowledge.proposals.filter((p: {id:string; data:{status:string}}) => docs.has(p.id) && p.data.status === "pending")
-      .map((p: {id:string; data:{graph:Proposal["graph"]}}) => ({ id:p.id, title:docs.get(p.id)!, graph:p.data.graph }));
+    const docs = new Map(job.documents.flatMap(d => d.proposalId ? [[d.proposalId, d.title] as const] : []));
+    const found: Proposal[] = recoverableBuildProposals(knowledge.proposals as {id:string; data:{status:string;kind?:string;graph:Proposal["graph"]}}[], new Set(docs.keys()))
+      .map(p => ({ id:p.id, title:docs.get(p.id) ?? t("نتيجة محفوظة تنتظر النشر", "Saved result awaiting publication"), graph:p.data.graph }));
     if (!found.length) throw new Error(t("تمت مراجعة النتائج بالفعل.", "These results have already been reviewed."));
     resolve({});
     setProposals(found);
@@ -131,6 +132,7 @@ export function BuildStudio({
     setPublished(knowledge.releases?.[0]?.data?.graph?.edges ?? []);
     setDecisions(Object.fromEntries(found.flatMap(p => p.graph.edges.map(e => [edgeKey(p.id,e), {keep:true,type:e.type}]))));
     setPhase("review");
+    onError("");
   };  // What will actually be published: the kept lines, minus any that would close a loop
   // with the lines already published or kept from an earlier lecture.
   const lines = new Map<string, Set<string>>();
@@ -145,11 +147,13 @@ export function BuildStudio({
       const d = decisions[edgeKey(p.id, e)];
       if (!d?.keep) continue;
       if (d.type === "prerequisite") {
-        if (closesLoop(lines, e.from, e.to)) {
+        const from = resolutions[p.id+e.from] || e.from;
+        const to = resolutions[p.id+e.to] || e.to;
+        if (closesLoop(lines, from, to)) {
           conflicts.add(edgeKey(p.id, e));
           continue;
         }
-        link(e.from, e.to);
+        link(from, to);
       }
       list.push({ ...e, type: d.type });
     }
@@ -171,6 +175,10 @@ export function BuildStudio({
     union.concepts.find((c) => c.id === id)?.label[lang] ?? id;
 
   const approve = async () => {
+    if (conflicts.size) {
+      onError(t("عدّل العلاقات المحددة أدناه أو أزلها لإكمال النشر.", "Change or uncheck the highlighted relationships below to publish."));
+      return;
+    }
     setBusy(true);
     onError("");
     try {
@@ -251,6 +259,7 @@ export function BuildStudio({
             {failed.join(" · ")}
           </div>
         )}
+        {!!conflicts.size && <div className="error" role="alert">{t(`هناك ${conflicts.size} علاقة تصنع حلقة. العلاقات محددة باللون الأحمر أدناه؛ غيّر نوعها أو أزلها.`, `${conflicts.size} relationship(s) create a prerequisite cycle. They are highlighted below; change their type or uncheck them.`)}</div>}
         <Box>
           <p>
             {t(
@@ -285,7 +294,7 @@ export function BuildStudio({
                 <div
                   key={key}
                   className="row"
-                  style={{ alignItems: "flex-start", gap: 12 }}
+                  style={{ alignItems: "flex-start", gap: 12, ...(conflicts.has(key) ? {border: "2px solid #b42318", background: "#fff1f0", padding: 12} : {}) }}
                 >
                   <label className="checklabel">
                     <input
@@ -309,7 +318,7 @@ export function BuildStudio({
                           ? " · " +
                             t(
                               "لن تُنشر: تصنع حلقة مع علاقة أخرى.",
-                              "Will not be published: it loops with another relationship.",
+                              "Creates a prerequisite cycle: change the type or uncheck this relationship.",
                             )
                           : ""}
                       </small>
