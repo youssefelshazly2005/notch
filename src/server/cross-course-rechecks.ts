@@ -22,10 +22,9 @@ export async function queueCrossCourseRechecks(
          WHERE k.tenant_id=m.tenant_id AND k.course_id=m.course_id AND k.concept_id=m.concept_id
          AND v.course_id=$2 AND v.current_version AND v.role='instructor' AND e.status='approved')
      ), siblings AS (
-       SELECT DISTINCT other.course_id FROM records own JOIN records other ON other.tenant_id=own.tenant_id
-         AND other.kind='course' AND other.data->>'majorId'=own.data->>'majorId' AND other.course_id<>own.course_id
+       SELECT DISTINCT other.course_id FROM records other
        JOIN course_access a ON a.tenant_id=other.tenant_id AND a.course_id=other.course_id AND a.user_id=$3 AND a.active
-       WHERE own.tenant_id=$1 AND own.course_id=$2 AND own.kind='course'
+       WHERE other.tenant_id=$1 AND other.course_id<>$2 AND other.kind='course'
      ), matched AS (
        SELECT DISTINCT v.course_id,v.id,v.source_key,v.title FROM siblings s JOIN material_versions v ON v.tenant_id=$1 AND v.course_id=s.course_id
        WHERE v.current_version AND v.role='instructor' AND v.rights->>'sendToModel'='true'

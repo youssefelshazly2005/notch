@@ -251,6 +251,20 @@ export async function majorCourses(
     )
   ).rows.map((r) => r.course_id);
 }
+/** Cross-course discovery spans the workspace, but only courses this user can read.
+ * Keep majorCourses for same-major upload deduplication and reference management. */
+export async function knowledgeCourses(
+  ctx: AuthContext,
+  sql: Queryable = db.tenant(ctx.tenantId),
+): Promise<string[]> {
+  return (await sql.query<{course_id:string}>(
+    `SELECT DISTINCT c.course_id FROM records c
+     JOIN course_access a ON a.tenant_id=c.tenant_id AND a.course_id=c.course_id
+     WHERE c.tenant_id=$1 AND c.kind='course' AND c.course_id<>$2
+       AND a.user_id=$3 AND a.active ORDER BY c.course_id`,
+    [ctx.tenantId,ctx.courseId,ctx.userId],
+  )).rows.map(r=>r.course_id);
+}
 /** A source is identified by its title within its course; the first course keeps the
  * original keys so material uploaded before courses existed is still recognised. */
 const keyText = (ctx: AuthContext, title: string) =>

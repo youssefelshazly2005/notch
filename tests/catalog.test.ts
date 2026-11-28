@@ -255,7 +255,7 @@ describe("faculty, major and course structure", () => {
       (await workspace({ ...student, courseId: second })).path?.releaseId,
     ).toBeTruthy();
   });
-  it("shares a major's reference with its courses, and not with another major", async () => {
+  it("keeps reference management within a major while allowing cited cross-major extraction", async () => {
     const create = async (majorId: string, code: string) =>
       (
         (await catalogAction(instructor, {
@@ -305,12 +305,12 @@ describe("faculty, major and course structure", () => {
     await expect(publishKnowledge(sibling)).resolves.toMatchObject({
       edges: 1,
     });
-    // A course of another major sees no reference at all.
+    // Cross-major discovery can use the evidence without changing its upload ownership.
     const outsiderKey = await lectureOnly(outsider);
     expect((await listMaterials(outsider)).sharedUmbrellas).toHaveLength(0);
     await expect(
       extractPrerequisites(outsider, model, { lectureSourceKey: outsiderKey }),
-    ).rejects.toMatchObject({ code: "umbrella_required" });
+    ).resolves.toMatchObject({graph:{edges:expect.any(Array)}});
   });
   it("lays the courses of a major over each other as one tree", async () => {
     const tree = await unionTree(instructor, "major");
@@ -437,6 +437,8 @@ describe("faculty, major and course structure", () => {
     expect(await listJobs(ctx)).toEqual([resumed]);
   });
   it("extracts step by step: one model call per request, resumable, with a second look", async () => {
+    // Isolate this scenario's minute quota from earlier extraction scenarios.
+    await db.tenant(tenant).query("UPDATE model_traces SET created_at=now()-interval '2 minutes' WHERE tenant_id=$1",[tenant]);
     const create = async (code: string) =>
       (
         (await catalogAction(instructor, {

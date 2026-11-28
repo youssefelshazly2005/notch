@@ -8,7 +8,7 @@ import {
   authorizeCourse,
   authorizeCourseInTransaction,
 } from "./auth";
-import { majorCourses, SourceError, staff, type Evidence } from "./sources";
+import { knowledgeCourses, SourceError, staff, type Evidence } from "./sources";
 import {
   GeminiGateway,
   prepareModel,
@@ -770,8 +770,8 @@ export async function editTree(ctx: AuthContext, raw: unknown) {
         edit.fromCourse !== ctx.courseId &&
         !concepts.some((c) => c.id === edit.from)
       ) {
-        // A line from another course of the same major brings that concept in as background.
-        if (!(await majorCourses(ctx, tx)).includes(edit.fromCourse))
+        // A line from another accessible course brings that concept in as background.
+        if (!(await knowledgeCourses(ctx, tx)).includes(edit.fromCourse))
           throw new SourceError("phantom_endpoint");
         const source = (
           await tx.query<{ data: { graph: Graph } }>(
@@ -902,7 +902,7 @@ export async function publishKnowledge(ctx: AuthContext) {
     const approved = (
       await tx.query<{ id: string }>(
         `SELECT c.id FROM evidence_chunks c JOIN material_versions v ON v.tenant_id=c.tenant_id AND v.id=c.version_id WHERE c.tenant_id=$1 AND (c.course_id=$2 OR (v.role='umbrella' AND c.course_id=ANY($4::text[]))) AND c.status=$3 AND v.current_version=true AND v.rights->>'sendToModel'='true' AND v.rights->>'displayExcerpt'='true'`,
-        [ctx.tenantId, ctx.courseId, "approved", await majorCourses(ctx, tx)],
+        [ctx.tenantId, ctx.courseId, "approved", await knowledgeCourses(ctx, tx)],
       )
     ).rows.map((r) => r.id);
     for (const p of proposals) {

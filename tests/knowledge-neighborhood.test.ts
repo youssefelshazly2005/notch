@@ -8,6 +8,7 @@ import { catalogAction } from "../src/server/catalog";
 import {
   approvePendingUmbrella,
   importExtractedPages,
+  knowledgeCourses,
 } from "../src/server/sources";
 import {
   extractPrerequisites,
@@ -111,8 +112,24 @@ beforeAll(async () => {
     if (!("id" in course)) throw new Error("Expected course");
     courses[code] = course.id;
   }
+  // Math is deliberately in another major: discovery must depend on file
+  // evidence and access, never on the academic-structure boundary.
+  const mathMajor = await catalogAction(ctx, {action:"create-major",facultyId:faculty.id,name:"Mathematics department"});
+  if (!("id" in mathMajor)) throw new Error("Expected Math major");
+  await catalogAction(ctx, {action:"assign-course",courseId:courses.M1,majorId:mathMajor.id});
+  await catalogAction(ctx, {action:"assign-course",courseId:courses.ML,majorId:mathMajor.id});
 });
 afterAll(() => db.close());
+it("discovers readable courses across majors and excludes revoked access", async () => {
+  const viewer = {...ctx,courseId:courses.NN};
+  expect(await knowledgeCourses(viewer)).toEqual(expect.arrayContaining([courses.M1,courses.ML]));
+  await db.tenant(ctx.tenantId).query("UPDATE course_access SET active=false WHERE tenant_id=$1 AND user_id=$2 AND course_id=$3",[ctx.tenantId,ctx.userId,courses.M1]);
+  try {
+    expect(await knowledgeCourses(viewer)).not.toContain(courses.M1);
+  } finally {
+    await db.tenant(ctx.tenantId).query("UPDATE course_access SET active=true WHERE tenant_id=$1 AND user_id=$2 AND course_id=$3",[ctx.tenantId,ctx.userId,courses.M1]);
+  }
+});
 it("resolves reviewed dependencies when the dependent course is published first and keeps unrelated courses independent", async () => {
   await publish(
     "NN",

@@ -229,8 +229,7 @@ async function graphReader(
         JOIN km_memberships remote ON remote.tenant_id=$1 AND remote.course_id=other.course_id AND remote.concept_id=local.concept_id
         WHERE other.course_id<>$4
           AND COALESCE(remote.data->>'scope','course')<>'foundation'
-          AND (other.course_id=local.data->>'importedFrom' OR (local.data->>'importedFrom' IS NULL
-            AND current_course.major_id<>'~unassigned' AND other.major_id=current_course.major_id))
+          AND (other.course_id=local.data->>'importedFrom' OR local.data->>'importedFrom' IS NULL)
           AND NOT EXISTS (SELECT 1 FROM taught own WHERE own.course_id=$4 AND own.concept_id=local.concept_id
             AND COALESCE(local.data->>'scope','course')<>'foundation')
           AND ($6::text[] IS NULL OR EXISTS (SELECT 1 FROM km_edges e WHERE e.tenant_id=$1 AND e.course_id=$4
@@ -275,8 +274,8 @@ async function graphReader(
        FROM km_memberships l
        JOIN km_memberships r ON r.tenant_id=l.tenant_id AND r.concept_id=l.concept_id AND l.course_id<r.course_id
        JOIN visible left_course ON left_course.course_id=l.course_id
-       JOIN visible right_course ON right_course.course_id=r.course_id AND right_course.major_id=left_course.major_id
-       WHERE l.tenant_id=$1 AND left_course.major_id<>'~unassigned'
+       JOIN visible right_course ON right_course.course_id=r.course_id
+       WHERE l.tenant_id=$1
        AND (l.course_id=ANY($4::text[]) OR r.course_id=ANY($4::text[]))
        AND COALESCE(l.data->>'scope','course')<>'foundation' AND COALESCE(r.data->>'scope','course')<>'foundation'
      )

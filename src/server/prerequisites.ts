@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { db, type Queryable } from "./db";
 import { type AuthContext } from "./auth";
-import { majorCourses, SourceError, staff, type Evidence } from "./sources";
+import { knowledgeCourses, SourceError, staff, type Evidence } from "./sources";
 import {
   GeminiGateway,
   prepareStaffGeneration,
@@ -209,7 +209,7 @@ async function approvedEvidence(ctx: AuthContext) {
        WHERE c.tenant_id=$1 AND (c.course_id=$2 OR (v.role='umbrella' AND c.course_id=ANY($3::text[]))) AND v.current_version=true AND c.status='approved'
          AND v.rights->>'sendToModel'='true' AND v.rights->>'displayExcerpt'='true'
        ORDER BY v.source_key,c.page NULLS LAST,c.section`,
-      [ctx.tenantId, ctx.courseId, await majorCourses(ctx)],
+      [ctx.tenantId, ctx.courseId, await knowledgeCourses(ctx)],
     )
   ).rows;
 }
@@ -281,13 +281,13 @@ export async function extractPrerequisites(
   const known: Known[] = (release?.data.graph.concepts ?? [])
     .filter((c) => !retired.has(c.id))
     .map((c) => ({ id: c.id, label: c.label, aliases: c.aliases ?? [] }));
-  // Concepts already taught in the other courses of this major are known too, so the
+  // Concepts taught in other accessible courses in this workspace are known too, so the
   // same idea is recognised instead of being added twice, and a new lecture can be
   // linked to what a sibling course teaches.
   /** Concepts taught in a course that comes before this one in the study plan. */
   const taughtEarlier = new Map<string, string>();
   const taughtOutside = new Map<string, { id: string; code: string }>();
-  const siblings = await majorCourses(ctx);
+  const siblings = await knowledgeCourses(ctx);
   if (siblings.length) {
     const taught = (
       await db
