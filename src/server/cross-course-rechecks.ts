@@ -46,12 +46,21 @@ export async function queueCrossCourseRechecks(
            WHERE ref.tenant_id=$1 AND ref.version_id=ANY($7::text[]) AND ref.status='approved'
            AND source.rights->>'sendToModel'='true' AND source.rights->>'displayExcerpt'='true'
            AND strpos(lower(ref.text_content),lower(name.value))>0)))
+     ), targets AS (
+       SELECT * FROM matched
+       UNION
+       SELECT v.course_id,v.id,v.source_key,v.title FROM material_versions v
+       WHERE v.tenant_id=$1 AND v.course_id=$2 AND v.current_version AND v.role='instructor'
+       AND v.rights->>'sendToModel'='true' AND v.rights->>'displayExcerpt'='true'
+       AND EXISTS (SELECT 1 FROM matched)
+       AND EXISTS (SELECT 1 FROM evidence_chunks e JOIN km_citations k ON k.tenant_id=e.tenant_id AND k.evidence_id=e.id
+         WHERE e.tenant_id=$1 AND e.version_id=v.id AND e.status='approved' AND k.course_id=$2)
      )
      INSERT INTO km_build_jobs(tenant_id,id,course_id,owner_id,locale,status,request_key,documents)
        SELECT $1,gen_random_uuid()::text,course_id,$3,$4,'queued','publication:' || $6,
        jsonb_agg(jsonb_build_object('versionId',id,'sourceKey',source_key,'title',title,'role','instructor',
          'cacheKey','publication:' || $6,'recheckPublished',true,'automatic',true,'status','queued','completedSteps',0,
-       'error',NULL,'proposalId',NULL) ORDER BY id) FROM matched m
+       'error',NULL,'proposalId',NULL) ORDER BY id) FROM targets m
        WHERE NOT EXISTS (SELECT 1 FROM km_build_jobs j WHERE j.tenant_id=$1 AND j.course_id=m.course_id AND j.request_key='publication:' || $6)
        GROUP BY course_id
        ON CONFLICT DO NOTHING RETURNING course_id`,

@@ -295,7 +295,8 @@ it("adds cited requirements from another course to a published lecture without a
         JSON.stringify({ status: "approved", graph: mlGraph }),
       ],
     );
-  expect((await publishKnowledge(ml)).recheckCourses).toEqual([nn.courseId]);
+  expect((await publishKnowledge(ml)).recheckCourses.sort()).toEqual([nn.courseId, ml.courseId].sort());
+  expect(await listJobs(ml)).toMatchObject([{status:"queued", documents:[{recheckPublished:true, automatic:true}]}]);
   expect(await listJobs(nn)).toMatchObject([
     {
       status: "queued",
@@ -457,10 +458,10 @@ it("adds cited requirements from another course to a published lecture without a
     ],
   });
   await approvePendingUmbrella(ml, reference.id);
-  expect((await publishKnowledge(ml)).recheckCourses).toEqual([nn.courseId]);
+  expect((await publishKnowledge(ml)).recheckCourses.sort()).toEqual([nn.courseId, ml.courseId].sort());
   expect(await listJobs(nn)).toHaveLength(2);
   expect((await publishKnowledge(ml)).recheckCourses).toEqual([]);
-  expect(await queueExistingKnowledge(ml)).toEqual([nn.courseId]);
+  expect((await queueExistingKnowledge(ml)).sort()).toEqual([nn.courseId, ml.courseId].sort());
   expect(await queueExistingKnowledge(ml)).toEqual([]);
   const draft = await importExtractedPages(ml, {
     mode: "lecture",
