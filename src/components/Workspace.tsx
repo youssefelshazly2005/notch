@@ -36,6 +36,7 @@ import {
   X,
 } from "lucide-react";
 import { FieldArt } from "./FieldArt";
+import { normalizeWorkspaceCode, workspaceCodeFromFragment } from "@/lib/workspace-recovery";
 import { ClassDashboard, CourseReport } from "./instructor";
 import { AdvisorDashboard } from "./advisor";
 import { CourseConceptMap } from "./CourseConceptMap";
@@ -211,6 +212,12 @@ export function Workspace({
   };
   useEffect(() => {
     let cancelled = false;
+    const linkedWorkspace = workspaceCodeFromFragment(window.location.hash);
+    if (linkedWorkspace !== null) {
+      RC(linkedWorkspace);
+      Q(false);
+      return;
+    }
     request("/api/auth/me")
       .then(async (r) => {
         if (cancelled) return;
@@ -323,12 +330,15 @@ export function Workspace({
         "/api/auth/demo",
         {
           role,
-          ...(recovery.trim() ? { workspaceCode: recovery.trim() } : {}),
+          ...(normalizeWorkspaceCode(recovery) ? { workspaceCode: normalizeWorkspaceCode(recovery) } : {}),
           locale: lang,
         },
         lang,
       );
       WC(r.workspaceCode || "");
+      if (workspaceCodeFromFragment(window.location.hash) !== null) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
       await refresh();
       go(
         role === "instructor"
@@ -1068,6 +1078,9 @@ export function Workspace({
                           {t("رمز العودة لمساحتك", "Workspace recovery code")}
                         </strong>
                         <code>{workspaceCode}</code>
+                        <a href={`/#workspace=${encodeURIComponent(workspaceCode)}`}>
+                          {t("رابط استرجاع نفس الملفات في متصفح آخر", "Resume these files in another browser")}
+                        </a>
                         <small>
                           {t(
                             "احتفظ به للعودة من متصفح آخر. يتيح الوصول لحسابات الديمو الثلاثة في مساحتك.",

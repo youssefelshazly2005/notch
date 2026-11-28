@@ -472,6 +472,17 @@ describe("invite-only synthetic pilot on a production host (real local PostgreSQ
     },
   );
 
+  it("recovers the same existing tenant from a pasted code without cookies or new provisioning", async () => {
+    const before = await tenantCount();
+    const response = await login({
+      role: "instructor",
+      workspaceCode: `\u200F\`${invited.workspaceCode.slice(0, 8)}\u200B\n${invited.workspaceCode.slice(8)}\`\u2069`,
+    });
+    expect(response.status).toBe(200);
+    expect((await response.json()).user.tenantId).toBe(invited.tenantId);
+    expect(await tenantCount()).toBe(before);
+  });
+
   it("rejects unknown codes without provisioning or returning cookies", async () => {
     const before = await tenantCount();
     const response = await login({

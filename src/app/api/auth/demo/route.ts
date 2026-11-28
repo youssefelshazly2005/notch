@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeWorkspaceCode } from "@/lib/workspace-recovery";
 import {
   assertDemoMode,
   createSession,
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
     const body = z
       .object({
         role: z.enum(["student", "instructor", "advisor"]),
-        workspaceCode: z.string().min(16).max(128).optional(),
+        workspaceCode: z.string().max(512).transform(normalizeWorkspaceCode).pipe(z.string().min(16).max(128)).optional(),
         locale: z.enum(["ar", "en"]).optional(),
       })
       .parse(await request.json());
