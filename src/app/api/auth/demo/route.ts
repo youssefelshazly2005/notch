@@ -85,6 +85,16 @@ export async function POST(request: Request) {
       );
     return response;
   } catch (e) {
+    // Keep operational diagnostics useful without logging credentials, codes,
+    // SQL parameters or source content.
+    if (!(e instanceof AppError)) {
+      const code = e && typeof e === "object" && "code" in e ? String(e.code) : "unknown";
+      console.error("demo.login.failed", {
+        code,
+        databaseConfigured: Boolean(process.env.DATABASE_URL),
+        environment: process.env.VERCEL_ENV,
+      });
+    }
     return errorResponse(e, locale);
   }
 }
