@@ -143,6 +143,13 @@ it("keeps a cited source label when multiple courses teach the same external pre
   const map = await readKnowledgeGraph(dependent,new URLSearchParams({level:"concept",courseId:dependent.courseId,lectureId:sources[2].lecture}));
   if (!("nodes" in map)) throw new Error("Expected graph");
   expect(map.nodes.find(n=>n.id===shared)?.sourceCourse?.id).toBe(courses["AI-ORIGINAL"]);
+  // A dependent concept taught only in the other course is also navigable,
+  // although it has no membership or prerequisite edge in the current course.
+  const remoteOnly = "AI consumer fixture";
+  await publish("AI-ORIGINAL", [shared,target,remoteOnly], [target], [{from:target,to:remoteOnly,type:"prerequisite",evidenceIds:[sources[0].evidence]}], {[shared]:[sources[0].evidence],[remoteOnly]:[sources[0].evidence]});
+  const relatedMap = await readKnowledgeGraph(dependent,new URLSearchParams({level:"concept",courseId:dependent.courseId,lectureId:sources[2].lecture}));
+  if (!("nodes" in relatedMap)) throw new Error("Expected graph");
+  expect(relatedMap.nodes.find(n=>n.id===remoteOnly)).toMatchObject({external:true,sourceCourse:{id:courses["AI-ORIGINAL"],lectureId:sources[0].lecture}});
   await db.tenant(ctx.tenantId).query("UPDATE km_memberships SET data=data || jsonb_build_object('importedFrom',$4::text) WHERE tenant_id=$1 AND course_id=$2 AND concept_id=$3",[ctx.tenantId,dependent.courseId,shared,courses["AI-DUPLICATE"]]);
   const explicit = await read();
   if (!("requirements" in explicit)) throw new Error("Expected requirements");

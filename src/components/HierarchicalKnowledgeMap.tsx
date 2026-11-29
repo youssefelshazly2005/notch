@@ -223,7 +223,7 @@ export function HierarchicalKnowledgeMap({
     const token = ++sequence.current;
     if (node.kind === "concept") {
       const source = node.sourceCourse;
-      if (source && source.id !== scopeId) {
+      if (source && (source.id !== scopeId || source.lectureId !== lecture?.id)) {
         onError("");
         try {
           const [sourceCourse, sourceLecture] = await Promise.all([

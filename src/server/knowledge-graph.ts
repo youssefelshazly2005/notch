@@ -207,6 +207,7 @@ async function graphReader(
     course: string,
     ids: string[],
     targets?: string[],
+    sourceLecture?: string,
   ) => {
     // Several accessible lectures may teach the same canonical concept. Keep
     // explicit provenance when present; otherwise choose a stable, cited
@@ -226,20 +227,21 @@ async function graphReader(
       ), candidates AS (
         SELECT other_taught.concept_id,other_taught.lecture_id,other.course_id,other.label,other.code,
           row_number() OVER (PARTITION BY other_taught.concept_id ORDER BY
-            (other.major_id=current_course.major_id) DESC,other_taught.created_at,other.course_id,other_taught.lecture_id) preference
+            (other.course_id=$4) DESC,(other.major_id=current_course.major_id) DESC,other_taught.created_at,other.course_id,other_taught.lecture_id) preference
         FROM taught other_taught JOIN visible other ON other.course_id=other_taught.course_id
         JOIN visible current_course ON current_course.course_id=$4
-        JOIN km_memberships local ON local.tenant_id=$1 AND local.course_id=$4 AND local.concept_id=other_taught.concept_id
-        JOIN km_memberships remote ON remote.tenant_id=$1 AND remote.course_id=other.course_id AND remote.concept_id=local.concept_id
-        WHERE other.course_id<>$4
+        LEFT JOIN km_memberships local ON local.tenant_id=$1 AND local.course_id=$4 AND local.concept_id=other_taught.concept_id
+        JOIN km_memberships remote ON remote.tenant_id=$1 AND remote.course_id=other.course_id AND remote.concept_id=other_taught.concept_id
+        WHERE (other.course_id<>$4 OR ($7::text IS NOT NULL AND other_taught.lecture_id<>$7))
+          AND ($7::text IS NOT NULL OR local.concept_id IS NOT NULL)
           AND COALESCE(remote.data->>'scope','course')<>'foundation'
           AND (other.course_id=local.data->>'importedFrom' OR local.data->>'importedFrom' IS NULL)
-          AND NOT EXISTS (SELECT 1 FROM taught own WHERE own.course_id=$4 AND own.concept_id=local.concept_id
-            AND COALESCE(local.data->>'scope','course')<>'foundation')
+          AND ($7::text IS NOT NULL OR NOT EXISTS (SELECT 1 FROM taught own WHERE own.course_id=$4 AND own.concept_id=local.concept_id
+            AND COALESCE(local.data->>'scope','course')<>'foundation'))
           AND ($6::text[] IS NULL OR EXISTS (SELECT 1 FROM km_edges e WHERE e.tenant_id=$1 AND e.course_id=$4
             AND e.kind='prerequisite' AND e.source=local.concept_id AND e.target=ANY($6::text[])))
       ) SELECT concept_id,course_id,label,code,lecture_id FROM candidates WHERE preference=1`,
-      [course, ids, targets ?? null],
+      [course, ids, targets ?? null, sourceLecture ?? null],
     );
     return new Map(
       matches.map((r) => [
@@ -341,7 +343,8 @@ async function graphReader(
     const origins = await sourceCourses(
       course,
       neighbors.filter((n) => !alsoDirect.has(n.id)).map((n) => n.id),
-      direct,
+      undefined,
+      lecture,
     );
     for (const n of neighbors) {
       n.external = !alsoDirect.has(n.id);
