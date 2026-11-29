@@ -208,6 +208,9 @@ async function graphReader(
     ids: string[],
     targets?: string[],
   ) => {
+    // Several accessible lectures may teach the same canonical concept. Keep
+    // explicit provenance when present; otherwise choose a stable, cited
+    // teaching location instead of hiding every source when there are duplicates.
     if (!ids.length) return new Map<string, KGSourceCourse>();
     const matches = await rows<{
       concept_id: string;
@@ -217,12 +220,13 @@ async function graphReader(
       lecture_id: string;
     }>(
       `, taught AS (
-        SELECT DISTINCT ON (k.course_id,k.concept_id) k.course_id,k.concept_id,${lectureKey} lecture_id ${evidenceJoins}
+        SELECT DISTINCT ON (k.course_id,k.concept_id) k.course_id,k.concept_id,v.created_at,${lectureKey} lecture_id ${evidenceJoins}
         AND v.role='instructor' AND v.course_id=k.course_id AND k.concept_id=ANY($5::text[])
         ORDER BY k.course_id,k.concept_id,v.created_at,lecture_id
       ), candidates AS (
         SELECT other_taught.concept_id,other_taught.lecture_id,other.course_id,other.label,other.code,
-          count(*) OVER (PARTITION BY other_taught.concept_id) matches
+          row_number() OVER (PARTITION BY other_taught.concept_id ORDER BY
+            (other.major_id=current_course.major_id) DESC,other_taught.created_at,other.course_id,other_taught.lecture_id) preference
         FROM taught other_taught JOIN visible other ON other.course_id=other_taught.course_id
         JOIN visible current_course ON current_course.course_id=$4
         JOIN km_memberships local ON local.tenant_id=$1 AND local.course_id=$4 AND local.concept_id=other_taught.concept_id
@@ -234,7 +238,7 @@ async function graphReader(
             AND COALESCE(local.data->>'scope','course')<>'foundation')
           AND ($6::text[] IS NULL OR EXISTS (SELECT 1 FROM km_edges e WHERE e.tenant_id=$1 AND e.course_id=$4
             AND e.kind='prerequisite' AND e.source=local.concept_id AND e.target=ANY($6::text[])))
-      ) SELECT concept_id,course_id,label,code,lecture_id FROM candidates WHERE matches=1`,
+      ) SELECT concept_id,course_id,label,code,lecture_id FROM candidates WHERE preference=1`,
       [course, ids, targets ?? null],
     );
     return new Map(

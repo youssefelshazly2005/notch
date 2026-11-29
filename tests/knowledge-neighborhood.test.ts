@@ -120,6 +120,38 @@ beforeAll(async () => {
   await catalogAction(ctx, {action:"assign-course",courseId:courses.ML,majorId:mathMajor.id});
 });
 afterAll(() => db.close());
+it("keeps a cited source label when multiple courses teach the same external prerequisite", async () => {
+  const shared = "Shared AI foundation fixture", target = "ML method fixture";
+  const majorId = (await db.tenant(ctx.tenantId).query<{id:string}>("SELECT data->>'majorId' id FROM records WHERE tenant_id=$1 AND course_id=$2 AND kind='course'",[ctx.tenantId,courses.NN])).rows[0].id;
+  const sources: {code: string; evidence: string; lecture: string}[] = [];
+  for (const code of ["AI-ORIGINAL", "AI-DUPLICATE", "ML-DEPENDENT"]) {
+    const created = await catalogAction(ctx, {action:"create-course",code,title:code,majorId});
+    if (!("id" in created)) throw new Error("Expected course");
+    courses[code] = created.id;
+    const context = {...ctx,courseId:created.id};
+    const upload = await importExtractedPages(context, {mode:"lecture",title:code,pages:[{page:1,text:`${shared} explains intelligent systems. ${target} requires this foundation.`}]});
+    await approvePendingUmbrella(context, upload.id);
+    const evidence = (await db.tenant(ctx.tenantId).query<{id:string}>("SELECT id FROM evidence_chunks WHERE tenant_id=$1 AND version_id=$2",[ctx.tenantId,upload.id])).rows[0].id;
+    sources.push({code,evidence,lecture:upload.sourceKey});
+    await publish(code, code === "ML-DEPENDENT" ? [shared,target] : [shared], code === "ML-DEPENDENT" ? [shared] : [], code === "ML-DEPENDENT" ? [{from:shared,to:target,type:"prerequisite",evidenceIds:[evidence]}] : [], {[code === "ML-DEPENDENT" ? target : shared]:[evidence]});
+  }
+  const dependent = {...ctx,courseId:courses["ML-DEPENDENT"]};
+  const read = () => readKnowledgeGraph(dependent,new URLSearchParams({kind:"lecture",courseId:dependent.courseId,id:sources[2].lecture}));
+  const detail = await read();
+  if (!("requirements" in detail)) throw new Error("Expected requirements");
+  expect(detail.requirements?.[0].course?.id).toBe(courses["AI-ORIGINAL"]);
+  const map = await readKnowledgeGraph(dependent,new URLSearchParams({level:"concept",courseId:dependent.courseId,lectureId:sources[2].lecture}));
+  if (!("nodes" in map)) throw new Error("Expected graph");
+  expect(map.nodes.find(n=>n.id===shared)?.sourceCourse?.id).toBe(courses["AI-ORIGINAL"]);
+  await db.tenant(ctx.tenantId).query("UPDATE km_memberships SET data=data || jsonb_build_object('importedFrom',$4::text) WHERE tenant_id=$1 AND course_id=$2 AND concept_id=$3",[ctx.tenantId,dependent.courseId,shared,courses["AI-DUPLICATE"]]);
+  const explicit = await read();
+  if (!("requirements" in explicit)) throw new Error("Expected requirements");
+  expect(explicit.requirements?.[0].course?.id).toBe(courses["AI-DUPLICATE"]);
+  await db.tenant(ctx.tenantId).query("UPDATE course_access SET active=false WHERE tenant_id=$1 AND user_id=$2 AND course_id=$3",[ctx.tenantId,ctx.userId,courses["AI-DUPLICATE"]]);
+  const revoked = await read();
+  if (!("requirements" in revoked)) throw new Error("Expected requirements");
+  expect(revoked.requirements?.[0].course).toBeUndefined();
+});
 it("discovers readable courses across majors and excludes revoked access", async () => {
   const viewer = {...ctx,courseId:courses.NN};
   expect(await knowledgeCourses(viewer)).toEqual(expect.arrayContaining([courses.M1,courses.ML]));
