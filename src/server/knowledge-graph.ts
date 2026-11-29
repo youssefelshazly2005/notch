@@ -346,10 +346,20 @@ async function graphReader(
       undefined,
       lecture,
     );
+    const referenceOnly = neighbors.filter((n) => !alsoDirect.has(n.id) && !origins.has(n.id)).map((n) => n.id);
+    const references = referenceOnly.length ? await rows<{
+      concept_id: string; course_id: string; label: KGText; code: string; id: string; title: string; page: number | null;
+    }>(`SELECT DISTINCT ON (k.concept_id) k.concept_id,v.course_id,material_access.label,material_access.code,v.id,v.title,e.page
+      ${evidenceJoins} AND k.concept_id=ANY($4::text[]) AND v.role='umbrella'
+      ORDER BY k.concept_id,(v.course_id=$5) DESC,v.created_at,v.id,e.page`, [referenceOnly,course]) : [];
+    const referenceByConcept = new Map(references.map(r => [r.concept_id, {
+      courseId:r.course_id,label:text(r.label,r.course_id),code:r.code,id:r.id,title:r.title,page:r.page,
+    }]));
     for (const n of neighbors) {
       n.external = !alsoDirect.has(n.id);
       const origin = origins.get(n.id);
       if (origin) n.sourceCourse = origin;
+      else if (n.external) n.referenceSource = referenceByConcept.get(n.id);
     }
     data.nodes.push(...neighbors);
     data.edges.push(

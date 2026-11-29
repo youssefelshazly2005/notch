@@ -92,6 +92,15 @@ export function GraphInspector({
       )}
       {detail && (
         <div className="kg-detail-body">
+          {node.referenceSource && (
+            <section className="kg-detail-group">
+              <h3>{t("شرح في المرجع", "Reference explanation")}</h3>
+              <p>{t("لم تُحدد محاضرة منشورة تشرح هذا المفهوم. الشرح الموثّق موجود في المرجع التالي.", "No published teaching lecture has been identified for this concept. Its cited explanation is in this reference.")}</p>
+              <a href={`/sources/${encodeURIComponent(node.referenceSource.id)}?${new URLSearchParams({courseId:node.referenceSource.courseId,lang,...(node.referenceSource.page !== null && {page:String(node.referenceSource.page)})})}`} target="_blank" rel="noreferrer">
+                {node.referenceSource.title}{node.referenceSource.page !== null && ` · ${t("ص", "p.")} ${node.referenceSource.page}`}
+              </a>
+            </section>
+          )}
           {node.kind === "lecture" && (
             <section className="kg-detail-group">
               <h3>{t("المعرفة المطلوبة", "Knowledge Required")}</h3>

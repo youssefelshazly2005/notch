@@ -273,9 +273,10 @@ export function GraphCanvas({
               Icon = nodeIcons[kind];
             const label = node.label[lang] || node.label.en || node.label.ar;
             const origin = node.sourceCourse;
+            const reference = node.referenceSource;
             const originLabel = origin
               ? `${t("من مقرر", "From")} ${origin.label[lang]}${origin.code ? ` (${origin.code})` : ""}`
-              : "";
+              : reference ? `${t("مرجع", "Reference")} · ${reference.label[lang]} (${reference.code})` : "";
             const active = node.id === chosen;
             return (
               <foreignObject
@@ -292,7 +293,7 @@ export function GraphCanvas({
                   dir={rtl ? "rtl" : "ltr"}
                   data-graph-node={node.kind}
                   data-node-id={node.id}
-                  className={`kg-node kg-${kind}${active ? " kg-chosen" : ""}${origin ? " kg-has-origin" : ""}`}
+                  className={`kg-node kg-${kind}${active ? " kg-chosen" : ""}${originLabel ? " kg-has-origin" : ""}`}
                   title={
                     label +
                     " · " +
@@ -315,7 +316,7 @@ export function GraphCanvas({
                     <Icon size={21} strokeWidth={1.8} />
                   </span>
                   <span className="kg-node-name">
-                    <small className={origin ? "kg-node-origin" : undefined}>
+                    <small className={originLabel ? "kg-node-origin" : undefined}>
                       {originLabel ||
                         node.code ||
                         t(kindNames[kind][0], kindNames[kind][1])}

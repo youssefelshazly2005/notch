@@ -158,6 +158,16 @@ it("keeps a cited source label when multiple courses teach the same external pre
   const revoked = await read();
   if (!("requirements" in revoked)) throw new Error("Expected requirements");
   expect(revoked.requirements?.[0].course).toBeUndefined();
+  const reference = await importExtractedPages(dependent, {mode:"umbrella",title:"Reference-only background",rightsConfirmed:true,rightsReference:"Original synthetic fixture",pages:[{page:1,text:"Reference background fixture is a supporting definition used by the ML method fixture."}]});
+  await approvePendingUmbrella(dependent, reference.id);
+  const refEvidence = (await db.tenant(ctx.tenantId).query<{id:string}>("SELECT id FROM evidence_chunks WHERE tenant_id=$1 AND version_id=$2",[ctx.tenantId,reference.id])).rows[0].id;
+  const refOnly = "Reference background fixture";
+  await publish("ML-DEPENDENT", [target,refOnly], [refOnly], [{from:refOnly,to:target,type:"prerequisite",evidenceIds:[refEvidence]}], {[target]:[sources[2].evidence],[refOnly]:[refEvidence]});
+  const referenceMap = await readKnowledgeGraph(dependent,new URLSearchParams({level:"concept",courseId:dependent.courseId,lectureId:sources[2].lecture}));
+  if (!("nodes" in referenceMap)) throw new Error("Expected graph");
+  const referenceNode = referenceMap.nodes.find(n=>n.id===refOnly);
+  expect(referenceNode?.sourceCourse).toBeUndefined();
+  expect(referenceNode?.referenceSource).toMatchObject({id:reference.id,courseId:dependent.courseId,page:1});
 });
 it("discovers readable courses across majors and excludes revoked access", async () => {
   const viewer = {...ctx,courseId:courses.NN};

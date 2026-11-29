@@ -24,6 +24,7 @@ export type KGNode = {
   code?: string;
   external?: boolean;
   sourceCourse?: KGSourceCourse;
+  referenceSource?: { courseId: string; label: KGText; code: string; id: string; title: string; page: number | null };
 };
 export type KGEdge = { from: string; to: string; type: KGRelation };
 export type KGView = { nodes: KGNode[]; edges: KGEdge[]; nextCursor: number | null };
