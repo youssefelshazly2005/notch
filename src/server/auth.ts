@@ -222,6 +222,19 @@ export async function authorizeCourseInTransaction(
   );
   if (exams.length && ["tutor", "practice", "generate"].includes(operation))
     throw new AppError(403, "EXAM_PROTECTED");
+  if (
+    process.env.ACCOUNT_LOGIN === "1" &&
+    ctx.role === "student" &&
+    ["tutor", "practice"].includes(operation)
+  ) {
+    const ready = (
+      await sql.query(
+        "SELECT 1 FROM learner_profiles p WHERE p.tenant_id=$1 AND p.user_id=$2 AND p.onboarded_at IS NOT NULL AND EXISTS(SELECT 1 FROM records r WHERE r.tenant_id=p.tenant_id AND r.owner_id=p.user_id AND r.course_id=$3 AND r.kind='consent' AND r.data->>'platform'='true')",
+        [ctx.tenantId, ctx.userId, courseId],
+      )
+    ).rows;
+    if (!ready.length) throw new AppError(409, "ONBOARDING_REQUIRED");
+  }
   return {
     policyVersion: policies[0].version,
     examMode: exams.length > 0,

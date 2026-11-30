@@ -2,7 +2,7 @@
 
 ## Local validation
 
-- Full Vitest suite: **245 passed in 22 files**.
+- Full Vitest suite: **246 passed in 22 files**.
 - TypeScript validation: passed.
 - Optimized Next.js build: passed.
 - Browser: English student password login, privacy choice, five-step onboarding,
@@ -31,5 +31,29 @@ Before release, the existing instructor workspace contained **7 courses**.
 A private, ignored baseline records existing material identities for comparison
 after deployment. No credentials or recovery code are included in this document.
 
-Hosted account, data-preservation and Gemini results are recorded after deployment.
+## Hosted checks after account provisioning
+
+The account release `aea066d` was deployed to the personal Vercel project and the
+public domain `notch-personal.vercel.app`.
+
+- All three requested password accounts authenticated with their correct roles and
+  the same pre-existing knowledge workspace.
+- All **7 course identities** and **33 material identities** matched the private
+  pre-release baseline. No re-upload or course deletion was needed.
+- The advisor could access all 7 courses and the account directory contained the
+  three real accounts.
+- The student's assessment setup remained pending and their practice record
+  contained **0 attempts**. Verification did not choose the student's preferences
+  or invent mastery.
+- Live tutor verification under the instructor account returned an answer from
+  **Gemini 3.5 Flash Lite**, with **1 generation call and 2 source citations**.
+  This was a real provider response, separately from deterministic unit fixtures.
+- Temporary API verification sessions were signed out. One-time provisioning
+  credentials were retired from the project's current environment configuration;
+  subsequent Production builds have the migration/provisioning switch disabled.
+
+The final authorization refinement also requires platform consent and completed
+student setup inside the server's tutor/practice authorization boundary, including
+direct API calls. An automated regression check covers the setup requirement.
+
 The remaining product limitations are listed in [learning-platform.md](learning-platform.md).

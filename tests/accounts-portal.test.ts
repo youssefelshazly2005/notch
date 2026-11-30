@@ -85,6 +85,13 @@ beforeAll(async () => {
   instructor = ctx(accounts[2].email, "instructor");
   advisor = ctx(accounts[3].email, "advisor");
   foreign = { ...student, tenantId: b.tenantId, userId: b.users.student };
+  for (const c of [student, other])
+    await db
+      .tenant(c.tenantId)
+      .query(
+        "INSERT INTO records(tenant_id,id,kind,course_id,owner_id,data) VALUES($1,$2,'consent',$3,$4,'{\"platform\":true,\"research\":false}')",
+        [c.tenantId, `consent:${c.userId}`, c.courseId, c.userId],
+      );
   process.env.ACCOUNT_LOGIN = "1";
 }, 60000);
 afterAll(async () => {
@@ -189,7 +196,16 @@ describe("real account boundaries", () => {
   });
 });
 describe("private adaptive profiles and non-destructive Reset", () => {
+  it("enforces initial setup at the server before tutoring or assessment", async () => {
+    await expect(learningLibrary(student)).rejects.toMatchObject({
+      code: "ONBOARDING_REQUIRED",
+    });
+    await expect(
+      learningAction(student, { action: "select-practice" }),
+    ).rejects.toMatchObject({ code: "ONBOARDING_REQUIRED" });
+  });
   it("persists an abstaining tutor turn privately as well as successful answers", async () => {
+    await saveLearnerProfile(student, prefs);
     const token = await createSession(
       student.tenantId,
       student.userId,
@@ -279,7 +295,7 @@ describe("private adaptive profiles and non-destructive Reset", () => {
         await db
           .tenant(student.tenantId)
           .query(
-            "SELECT kind FROM records WHERE tenant_id=$1 AND owner_id=$2",
+            "SELECT kind FROM records WHERE tenant_id=$1 AND owner_id=$2 AND kind<>'consent'",
             [student.tenantId, student.userId],
           )
       ).rows,
@@ -307,7 +323,9 @@ describe("private adaptive profiles and non-destructive Reset", () => {
         version,
       ),
     ).rejects.toMatchObject({ code: "LEARNING_RESET" });
-    expect((await learningLibrary(student)).content).toHaveLength(0);
+    await expect(learningLibrary(student)).rejects.toMatchObject({
+      code: "ONBOARDING_REQUIRED",
+    });
   });
   it("blocks reset during a protected exam", async () => {
     const id = randomUUID();
@@ -491,6 +509,8 @@ describe("coursework, privacy and access", () => {
     await portalAction(advisor, { ...a, active: true });
   });
   it("resumes approved bank assessments, withholds keys, and scores only owned recorded attempts", async () => {
+    await saveLearnerProfile(student, prefs);
+    await saveLearnerProfile(other, prefs);
     const item = (
       await db
         .tenant(student.tenantId)

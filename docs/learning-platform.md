@@ -33,6 +33,8 @@ After the existing privacy choice, first login asks five questions: learning goa
 preferred explanation form, rhythm, help approach and language. Choices remain
 editable. They are preferences, not scientific classifications of learning style,
 and do not award mastery.
+Account-mode tutoring and practice also enforce platform consent and completed
+setup on the server, so direct requests cannot bypass the first-login journey.
 
 The library uses published canonical concepts. Each generated explanation has its
 own ID, owner, course, concept IDs, exact evidence IDs, model response and profile

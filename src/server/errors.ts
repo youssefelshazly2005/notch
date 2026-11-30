@@ -1,5 +1,9 @@
 export type Locale = "ar" | "en";
 const messages: Record<string, { ar: string; en: string }> = {
+  ONBOARDING_REQUIRED: {
+    ar: "كمّل إعداد التعلّم والموافقة على استخدام المنصة أولًا.",
+    en: "Complete your learning setup and platform consent first.",
+  },
   INVALID_CREDENTIALS: {
     ar: "البريد أو كلمة المرور غير صحيحة.",
     en: "Email or password is incorrect.",

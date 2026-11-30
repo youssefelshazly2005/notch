@@ -1098,7 +1098,12 @@ export async function tutor(
       return refusal("protected", input.language);
     if (e.code?.toLowerCase() === "rate_limited")
       return refusal("rate_limited", input.language);
-    if (e.status === 401 || e.status === 403) throw error;
+    if (
+      e.status === 401 ||
+      e.status === 403 ||
+      e.code === "ONBOARDING_REQUIRED"
+    )
+      throw error;
     return refusal("unavailable", input.language);
   }
   const base = {

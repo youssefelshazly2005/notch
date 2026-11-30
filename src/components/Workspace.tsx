@@ -1370,21 +1370,25 @@ export function Workspace({
               {t("حالة النظام", "System status")}
             </button>
           </footer>
-          {user?.role === "student" && data && !tutorOpen && (
-            <button
-              className="btn primary"
-              onClick={() => TO(true)}
-              style={{
-                position: "fixed",
-                insetInlineEnd: 16,
-                bottom: 16,
-                zIndex: 40,
-                borderRadius: 24,
-              }}
-            >
-              {t("اسأل المساعد", "Ask the tutor")}
-            </button>
-          )}
+          {user?.role === "student" &&
+            data &&
+            !tutorOpen &&
+            (!accountLogin ||
+              (data.consent?.platform && data.learnerProfile?.onboarded)) && (
+              <button
+                className="btn primary"
+                onClick={() => TO(true)}
+                style={{
+                  position: "fixed",
+                  insetInlineEnd: 16,
+                  bottom: 16,
+                  zIndex: 40,
+                  borderRadius: 24,
+                }}
+              >
+                {t("اسأل المساعد", "Ask the tutor")}
+              </button>
+            )}
           {user?.role === "student" && tutorOpen && (
             <TutorChat
               lang={lang}
