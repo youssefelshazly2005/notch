@@ -616,15 +616,31 @@ describe("student course selection", () => {
           }),
         ],
       );
+    await db
+      .tenant(student.tenantId)
+      .query(
+        "INSERT INTO records(tenant_id,id,kind,course_id,data) VALUES($1,'AI-REV','course','AI-REV',$2::jsonb)",
+        [
+          student.tenantId,
+          JSON.stringify({
+            code: "AI-REV",
+            title: { ar: "اختبار", en: "Internal test" },
+          }),
+        ],
+      );
     const available = await enrollmentOptions(student);
     expect(available.courses.map((c) => c.id)).toContain("CET351");
     expect(available.courses.map((c) => c.id)).toContain(extra);
+    expect(available.courses.map((c) => c.id)).not.toContain("AI-REV");
     expect(available.completed).toBe(false);
     await expect(
       selectEnrollment(instructor, { courseIds: [extra] }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
       selectEnrollment(student, { courseIds: ["missing"] }),
+    ).rejects.toMatchObject({ code: "COURSE_FORBIDDEN" });
+    await expect(
+      selectEnrollment(student, { courseIds: ["AI-REV"] }),
     ).rejects.toMatchObject({ code: "COURSE_FORBIDDEN" });
     await selectEnrollment(student, { courseIds: [extra] });
     expect((await enrollmentOptions(student)).selectedCourseIds).toEqual([

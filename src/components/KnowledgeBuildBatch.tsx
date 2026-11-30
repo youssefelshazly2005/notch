@@ -435,91 +435,106 @@ export function KnowledgeBuildBatch({
       )}
       {pollError && <p role="alert">{pollError}</p>}
       <Box>
-        <h2>{t("عمليات بناء المقرر", "Course build history")}</h2>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            setJobs([]);
-            setShowHidden(!showHidden);
-          }}
-        >
-          {showHidden
-            ? t("العودة إلى السجل", "Back to history")
-            : t("عرض العمليات المخفية", "Show hidden builds")}
-        </Button>
-        {jobs.map((job) => (
-          <article className="build-job" key={job.id}>
-            <div className="row">
-              <strong>{labels[job.status]}</strong>
-              <time dateTime={job.createdAt}>
-                {new Date(job.createdAt).toLocaleString(lang)}
-              </time>
-            </div>
-            {job.documents.some((d) => d.automatic) && (
-              <p>
-                {t(
-                  "فحص تلقائي للعلاقات بين المقررات",
-                  "Automatic cross-course check",
-                )}
-              </p>
+        {jobs.some(
+          (job) => job.status === "queued" || job.status === "processing",
+        ) && (
+          <p role="status">
+            {t(
+              `التحليل شغّال تلقائيًا لـ ${jobs.filter((job) => job.status === "queued" || job.status === "processing").length} عملية. تقدر ترجع هنا لمراجعة النتيجة.`,
+              `Automatic analysis is running for ${jobs.filter((job) => job.status === "queued" || job.status === "processing").length} job(s). Return here to review the result.`,
             )}
-            <progress
-              aria-label={t("معالجة الملفات", "Document processing")}
-              max={job.documents.length || 1}
-              value={
-                job.documents.filter((d) => d.status === "completed").length
-              }
-            />
-            <ul className="build-files">
-              {job.documents.map((d) => (
-                <li key={d.versionId}>
-                  <span>
-                    <bdi>{d.title}</bdi>
-                    <small>
-                      {d.role === "instructor"
-                        ? t("محاضرة", "Lecture")
-                        : t("مرجع", "Reference")}{" "}
-                      · {labels[d.status]}{" "}
-                      {d.completedSteps > 0 &&
-                        " · " +
-                          t("خطوات", "Steps") +
-                          " " +
-                          d.completedSteps}{" "}
-                      {d.error}
-                    </small>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {showHidden ? (
-              <Button disabled={busy} onClick={() => act(job, "restore")}>
-                {t("أعد إلى السجل", "Restore to history")}
-              </Button>
-            ) : (
-              <>
-                {["queued", "processing"].includes(job.status) ? (
-                  <Button disabled={busy} onClick={() => act(job, "cancel")}>
-                    {t("إلغاء المعالجة", "Cancel build")}
-                  </Button>
-                ) : (
-                  <Button disabled={busy} onClick={() => act(job, "hide")}>
-                    {t("أخفِ من السجل", "Hide from history")}
-                  </Button>
-                )}
-                {["cancelled", "failed"].includes(job.status) && (
-                  <Button disabled={busy} onClick={() => act(job, "retry")}>
-                    {t("إعادة المحاولة", "Retry build")}
-                  </Button>
-                )}
-                {job.documents.some((d) => d.proposalId) && (
-                  <Button disabled={busy} onClick={() => act(job, "review")}>
-                    {t("مراجعة النتائج", "Review results")}
-                  </Button>
-                )}
-              </>
-            )}
-          </article>
-        ))}
+          </p>
+        )}
+        <details>
+          <summary>
+            {t("سجل التحليل والنتائج", "Analysis history and results")} (
+            {jobs.length})
+          </summary>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setJobs([]);
+              setShowHidden(!showHidden);
+            }}
+          >
+            {showHidden
+              ? t("العودة إلى السجل", "Back to history")
+              : t("عرض العمليات المخفية", "Show hidden builds")}
+          </Button>
+          {jobs.map((job) => (
+            <article className="build-job" key={job.id}>
+              <div className="row">
+                <strong>{labels[job.status]}</strong>
+                <time dateTime={job.createdAt}>
+                  {new Date(job.createdAt).toLocaleString(lang)}
+                </time>
+              </div>
+              {job.documents.some((d) => d.automatic) && (
+                <p>
+                  {t(
+                    "فحص تلقائي للعلاقات بين المقررات",
+                    "Automatic cross-course check",
+                  )}
+                </p>
+              )}
+              <progress
+                aria-label={t("معالجة الملفات", "Document processing")}
+                max={job.documents.length || 1}
+                value={
+                  job.documents.filter((d) => d.status === "completed").length
+                }
+              />
+              <ul className="build-files">
+                {job.documents.map((d) => (
+                  <li key={d.versionId}>
+                    <span>
+                      <bdi>{d.title}</bdi>
+                      <small>
+                        {d.role === "instructor"
+                          ? t("محاضرة", "Lecture")
+                          : t("مرجع", "Reference")}{" "}
+                        · {labels[d.status]}{" "}
+                        {d.completedSteps > 0 &&
+                          " · " +
+                            t("خطوات", "Steps") +
+                            " " +
+                            d.completedSteps}{" "}
+                        {d.error}
+                      </small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {showHidden ? (
+                <Button disabled={busy} onClick={() => act(job, "restore")}>
+                  {t("أعد إلى السجل", "Restore to history")}
+                </Button>
+              ) : (
+                <>
+                  {["queued", "processing"].includes(job.status) ? (
+                    <Button disabled={busy} onClick={() => act(job, "cancel")}>
+                      {t("إلغاء المعالجة", "Cancel build")}
+                    </Button>
+                  ) : (
+                    <Button disabled={busy} onClick={() => act(job, "hide")}>
+                      {t("أخفِ من السجل", "Hide from history")}
+                    </Button>
+                  )}
+                  {["cancelled", "failed"].includes(job.status) && (
+                    <Button disabled={busy} onClick={() => act(job, "retry")}>
+                      {t("إعادة المحاولة", "Retry build")}
+                    </Button>
+                  )}
+                  {job.documents.some((d) => d.proposalId) && (
+                    <Button disabled={busy} onClick={() => act(job, "review")}>
+                      {t("مراجعة النتائج", "Review results")}
+                    </Button>
+                  )}
+                </>
+              )}
+            </article>
+          ))}
+        </details>
       </Box>
     </>
   );

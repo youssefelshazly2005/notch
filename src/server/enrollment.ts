@@ -8,6 +8,9 @@ const selection = z.object({
   courseIds: z.array(z.string().min(1).max(40)).min(1).max(30),
 });
 const markerId = (userId: string) => `student_course_selection:${userId}`;
+// These published courses exercise reverse-order and cross-major graph behavior.
+// Keep their data for instructors, but do not offer them as real student subjects.
+const INTERNAL_TEST_COURSES = new Set(["AI-REV", "ML-REV", "MATH-X"]);
 
 /** Course names are public to members of this university; materials remain access-controlled. */
 export async function enrollmentOptions(ctx: AuthContext) {
@@ -39,11 +42,13 @@ export async function enrollmentOptions(ctx: AuthContext) {
     ),
   ]);
   return {
-    courses: courses.rows.map((r) => ({
-      id: r.course_id,
-      code: r.data.code ?? r.course_id,
-      title: r.data.title ?? { ar: r.course_id, en: r.course_id },
-    })),
+    courses: courses.rows
+      .filter((r) => !INTERNAL_TEST_COURSES.has(r.course_id))
+      .map((r) => ({
+        id: r.course_id,
+        code: r.data.code ?? r.course_id,
+        title: r.data.title ?? { ar: r.course_id, en: r.course_id },
+      })),
     selectedCourseIds: marker.rows[0]?.data.courses ?? [],
     completed: Boolean(marker.rows[0]),
   };
@@ -57,6 +62,8 @@ export async function selectEnrollment(ctx: AuthContext, raw: unknown) {
   const chosen = [...new Set(courseIds)];
   if (chosen.length !== courseIds.length)
     throw new AppError(400, "INVALID_INPUT");
+  if (chosen.some((id) => INTERNAL_TEST_COURSES.has(id)))
+    throw new AppError(403, "COURSE_FORBIDDEN");
   return db.tenant(ctx.tenantId).transaction(async (tx) => {
     const membership = await tx.query(
       "SELECT 1 FROM memberships WHERE tenant_id=$1 AND user_id=$2 AND role='student' AND active FOR UPDATE",

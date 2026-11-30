@@ -34,8 +34,10 @@ Learning is offered as the starting choice for the existing account, and the
 student may add other courses. The choice is stored privately and limits the
 courses shown and opened for that student; it does not delete earlier course
 progress or override an advisor's revoked access. The student can change the
-selection later from My courses. Next come five short learning-preference
-questions: goal, explanation form, rhythm, help approach and language. Platform
+selection later from My courses. The three internal graph test courses stay
+available to staff but are omitted from student enrollment. Next come three
+short learning-preference questions: goal, explanation form and language.
+The student can adjust pace and help approach later in Preferences. Platform
 consent is collected before tutoring or practice. These choices remain editable,
 are not scientific classifications of learning style, and do not award mastery.
 Account-mode tutoring and practice also enforce platform consent and completed

@@ -345,14 +345,19 @@ export function LearningAssessment({
   const [step, S] = useState(0),
     [values, V] = useState<Record<string, string>>(initial ?? {}),
     [busy, B] = useState(false);
-  const q = questions[step],
+  const activeQuestions = editing
+    ? questions
+    : questions.filter((q) =>
+        ["goal", "presentation", "lessonLanguage"].includes(q.key),
+      );
+  const q = activeQuestions[step],
     i = lang === "ar" ? 0 : 1;
   const save = async () => {
     B(true);
     try {
       await request(
         "/api/learner-profile",
-        { ...values, uiLanguage: lang },
+        { pace: "flexible", help: "guided", ...values, uiLanguage: lang },
         lang,
       );
       await done();
@@ -378,15 +383,19 @@ export function LearningAssessment({
         </h1>
         <p>
           {t(
-            "خمس اختيارات بسيطة. وبعدها التقدّم الفعلي في التدريب والأسئلة هو اللي يوجّه التعلّم.",
-            "Five small choices. Then your actual practice and questions guide what comes next.",
+            editing
+              ? "غيّر اختياراتك في أي وقت. تقدّمك الفعلي هو اللي يوجّه التعلّم."
+              : "٣ اختيارات سريعة، وتقدر تغيّرها بعدين.",
+            editing
+              ? "Change any choice whenever you like. Your actual progress guides what comes next."
+              : "Three quick choices. You can change them later.",
           )}
         </p>
       </div>
       <Box cls="assessment-card">
         <div className="sectionTop">
           <span>
-            {t("خطوة", "Step")} {step + 1} / {questions.length}
+            {t("خطوة", "Step")} {step + 1} / {activeQuestions.length}
           </span>
           <span className="badge peach">
             {t("أقل من دقيقة", "About a minute")}
@@ -394,7 +403,7 @@ export function LearningAssessment({
         </div>
         <progress
           value={step + 1}
-          max={questions.length}
+          max={activeQuestions.length}
           aria-label={t("تقدّم الإعداد", "Setup progress")}
         />
         <div key={step} className="question-enter">
@@ -426,12 +435,12 @@ export function LearningAssessment({
             primary
             disabled={!values[q.key] || busy}
             onClick={() =>
-              step < questions.length - 1 ? S((s) => s + 1) : save()
+              step < activeQuestions.length - 1 ? S((s) => s + 1) : save()
             }
           >
             {busy
               ? t("جارٍ الحفظ…", "Saving…")
-              : step === questions.length - 1
+              : step === activeQuestions.length - 1
                 ? t("ابدأ رحلتي", "Start my journey")
                 : t("التالي", "Continue")}
           </Button>
