@@ -130,8 +130,8 @@ export async function requireAuth(
   const data = decode(token);
   const { rows } = await db
     .tenant(data.tid)
-    .query<{ role: Role; name: { ar: string; en: string } }>(
-      `SELECT m.role,u.name FROM auth_sessions s JOIN memberships m ON m.tenant_id=s.tenant_id AND m.user_id=s.user_id JOIN users u ON u.tenant_id=s.tenant_id AND u.id=s.user_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=$2 AND s.user_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now() AND m.active=true AND (NOT $4::boolean OR t.synthetic=true) AND (NOT $5::boolean OR (s.authentication_method='password' AND EXISTS(SELECT 1 FROM login_accounts a WHERE a.tenant_id=s.tenant_id AND a.user_id=s.user_id)))`,
+    .query<{ role: Role; name: { ar: string; en: string }; courses: string[] }>(
+      `SELECT m.role,u.name,ARRAY(SELECT c.course_id FROM course_access c WHERE c.tenant_id=s.tenant_id AND c.user_id=s.user_id AND c.active ORDER BY c.course_id) AS courses FROM auth_sessions s JOIN memberships m ON m.tenant_id=s.tenant_id AND m.user_id=s.user_id JOIN users u ON u.tenant_id=s.tenant_id AND u.id=s.user_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=$2 AND s.user_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now() AND m.active=true AND (NOT $4::boolean OR t.synthetic=true) AND (NOT $5::boolean OR (s.authentication_method='password' AND EXISTS(SELECT 1 FROM login_accounts a WHERE a.tenant_id=s.tenant_id AND a.user_id=s.user_id)))`,
       [
         data.tid,
         data.sid,
@@ -145,14 +145,7 @@ export async function requireAuth(
     throw new AppError(403, "FORBIDDEN");
   // The open course is the one remembered for this browser, when the user may open it;
   // otherwise the first course of the workspace, never one that merely sorts first.
-  const courses = (
-    await db
-      .tenant(data.tid)
-      .query<{ course_id: string }>(
-        "SELECT course_id FROM course_access WHERE tenant_id=$1 AND user_id=$2 AND active ORDER BY course_id",
-        [data.tid, data.uid],
-      )
-  ).rows.map((r) => r.course_id);
+  const courses = rows[0].courses;
   // Explicit scope is opt-in for instructor build endpoints; never fall back to another course.
   const explicit = allowCourseOverride
     ? request.headers.get("X-Notch-Course")
