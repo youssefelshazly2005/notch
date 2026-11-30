@@ -2,6 +2,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { updateMemory } from "../src/server/tutor-memory";
+import { saveLearnerProfile } from "../src/server/learner-profile";
+import {
+  generateLearningContent,
+  learningLibrary,
+  completeLearningContent,
+} from "../src/server/learning-content";
 import { db } from "../src/server/db";
 import { migrateDatabase } from "../src/server/migrate";
 import { type AuthContext } from "../src/server/auth";
@@ -506,6 +512,43 @@ describe("database-first AI using actual local PostgreSQL and injected determini
       ).rows.length,
     ).toBeGreaterThan(0);
   });
+  it("applies personal preferences to grounded content with canonical concept IDs and private persistence", async () => {
+    await saveLearnerProfile(student, {
+      goal: "exam",
+      presentation: "example",
+      pace: "short-sessions",
+      help: "guided",
+      lessonLanguage: "en",
+      uiLanguage: "en",
+    });
+    const library = await learningLibrary(student);
+    const concept = library.concepts.find((c) => c.label.en === "Recall")!;
+    expect(concept).toBeTruthy();
+    const response = await generateLearningContent(
+      student,
+      { conceptId: concept.id },
+      model,
+    );
+    expect(response.disposition).toBe("answered");
+    const payload = JSON.parse(seenPayload);
+    expect(payload.style).toBe("worked-example");
+    expect(payload.learningPreferences.goal).toBe("exam");
+    const saved = (await learningLibrary(student)).content[0];
+    expect(saved.id).toBeTruthy();
+    expect(saved.data.conceptId).toBe(concept.id);
+    expect(saved.data.evidenceIds.length).toBeGreaterThan(0);
+    await completeLearningContent(student, { contentId: saved.id });
+    expect((await learningLibrary(student)).completed).toContain(saved.id);
+    await expect(
+      completeLearningContent(instructor, { contentId: saved.id }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(learningLibrary(instructor)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(
+      generateLearningContent(student, { conceptId: "invented" }, model),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
   it("correction versions source extract and preserves original citation text", async () => {
     const material = await getMaterial(instructor, versionId);
     const chunk = material.chunks[0];
@@ -516,6 +559,7 @@ describe("database-first AI using actual local PostgreSQL and injected determini
       chunk.text_content + "\nReviewed correction for synthetic revision test.",
     );
     expect(result.id).not.toBe(chunk.id);
+    expect((await learningLibrary(student)).content).toHaveLength(0);
     expect(
       (await getMaterial(instructor, versionId)).chunks[0].text_content,
     ).toBe(chunk.text_content);

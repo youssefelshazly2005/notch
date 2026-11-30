@@ -9,6 +9,7 @@ import {
 } from "./auth";
 import { AppError } from "./errors";
 import { getOfficialGrades } from "./sis";
+import { learnerProfile } from "./learner-profile";
 import type { Bilingual } from "./domain-seed";
 const bi = (ar: string, en: string): Bilingual => ({ ar, en });
 export type LearningRecord = {
@@ -325,7 +326,7 @@ async function canSeeStudent(
     if (!a.rows.length) throw new AppError(403, "FORBIDDEN");
   }
 }
-function publicItem(item: LearningRecord): LearningRecord {
+export function publicItem(item: LearningRecord): LearningRecord {
   const { key, rubric, feedback, solution, hints, ...safe } = item.data;
   void hints;
   void key;
@@ -987,8 +988,13 @@ export async function workspace(ctx: AuthContext) {
   else
     students = (
       await conn.query<{ user_id: string }>(
-        "SELECT user_id FROM course_access WHERE tenant_id=$1 AND course_id=$2 AND access_role=$3 AND active=true",
-        [ctx.tenantId, ctx.courseId, "student"],
+        "SELECT user_id FROM course_access c WHERE tenant_id=$1 AND course_id=$2 AND access_role=$3 AND active=true AND (NOT $4::boolean OR EXISTS(SELECT 1 FROM login_accounts a WHERE a.tenant_id=c.tenant_id AND a.user_id=c.user_id))",
+        [
+          ctx.tenantId,
+          ctx.courseId,
+          "student",
+          process.env.ACCOUNT_LOGIN === "1",
+        ],
       )
     ).rows.map((r) => r.user_id);
   const all = (
@@ -1099,9 +1105,11 @@ export async function workspace(ctx: AuthContext) {
       : ctx.role === "instructor"
         ? bi("د. أحمد · مدرس المقرر", "Dr. Ahmed · Course instructor")
         : bi("د. مريم · المرشد الأكاديمي", "Dr. Mariam · Academic advisor");
+  const profile = ctx.role === "student" ? await learnerProfile(ctx) : null;
   return {
     mode: process.env.LOCAL_DATABASE === "1" ? "local" : "neon",
-    user: { id: ctx.userId, role: ctx.role, name: roleName },
+    user: { id: ctx.userId, role: ctx.role, name: ctx.name ?? roleName },
+    learnerProfile: profile,
     students,
     courses: of("course"),
     sessions: of("session").filter(
@@ -1119,11 +1127,13 @@ export async function workspace(ctx: AuthContext) {
     portfolio: of("portfolio"),
     interventions,
     qms: ctx.role === "instructor" ? qms : null,
-    preferences: of("preferences").find((r) => r.ownerId === ctx.userId)
-      ?.data ?? {
-      lessonLanguage: "mixed",
-      presentation: "steps",
-      uiLanguage: "en",
+    preferences: {
+      ...(of("preferences").find((r) => r.ownerId === ctx.userId)?.data ?? {
+        lessonLanguage: "mixed",
+        presentation: "steps",
+        uiLanguage: "en",
+      }),
+      ...profile?.preferences,
     },
     grades: await Promise.all(
       students.map((id) => getOfficialGrades(ctx.tenantId, id)),

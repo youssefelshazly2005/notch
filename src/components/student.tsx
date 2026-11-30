@@ -1543,7 +1543,22 @@ export function TutorChat({
   const [thread, T] = useState<any[]>([]),
     [question, Q] = useState(""),
     [busy, B] = useState(false);
-  const ask = async (text: string, style = "short", mode = "chat") => {
+  const [historyError, HE] = useState("");
+  useEffect(() => {
+    let active = true;
+    request("/api/tutor/memory", undefined, lang)
+      .then((r) => {
+        if (active)
+          T(r.messages.map((m: any) => ({ ...m.data, memoryId: m.id })));
+      })
+      .catch((e) => {
+        if (active) HE(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [lang]);
+  const ask = async (text: string, style?: string, mode = "chat") => {
     if (!text.trim()) return;
     B(true);
     try {
@@ -1559,7 +1574,6 @@ export function TutorChat({
             : "en",
           style,
           mode,
-          courseId: "CET351",
         },
         lang,
       );
@@ -1605,6 +1619,47 @@ export function TutorChat({
           {t("إغلاق", "Close")}
         </button>
       </div>
+      <div className="actions" style={{ padding: "0 16px" }}>
+        <Button
+          disabled={busy}
+          onClick={async () => {
+            try {
+              await request(
+                "/api/tutor/memory",
+                { action: "clear-current" },
+                lang,
+              );
+              T([]);
+            } catch (e) {
+              HE((e as Error).message);
+            }
+          }}
+        >
+          {t("محادثة جديدة", "New conversation")}
+        </Button>
+        <Button
+          disabled={busy}
+          onClick={async () => {
+            try {
+              const r = await request(
+                "/api/tutor/memory?archived=1",
+                undefined,
+                lang,
+              );
+              T(r.messages.map((m: any) => ({ ...m.data, memoryId: m.id })));
+            } catch (e) {
+              HE((e as Error).message);
+            }
+          }}
+        >
+          {t("سجل المحادثات", "Conversation history")}
+        </Button>
+      </div>
+      {historyError && (
+        <p className="error" role="alert">
+          {historyError}
+        </p>
+      )}
       <div style={{ overflowY: "auto", padding: "0 16px", flex: 1 }}>
         {concept && (
           <p>

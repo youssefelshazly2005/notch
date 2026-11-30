@@ -1,5 +1,21 @@
 export type Locale = "ar" | "en";
 const messages: Record<string, { ar: string; en: string }> = {
+  INVALID_CREDENTIALS: {
+    ar: "البريد أو كلمة المرور غير صحيحة.",
+    en: "Email or password is incorrect.",
+  },
+  LEARNING_RESET: {
+    ar: "تم تصفير بيانات التعلّم. افتح الجلسة من جديد.",
+    en: "Your learning was reset. Start a new session.",
+  },
+  COURSEWORK_CLOSED: {
+    ar: "التسليم مغلق أو تم تسليمه بالفعل.",
+    en: "Submissions are closed or this work has already been submitted.",
+  },
+  ACCOUNT_CONFLICT: {
+    ar: "تعذّر استخدام بيانات الحساب دي. جرّب بريدًا آخر.",
+    en: "These account details cannot be used. Try another email.",
+  },
   UNAUTHORIZED: { ar: "سجّل الدخول للمتابعة.", en: "Sign in to continue." },
   FORBIDDEN: {
     ar: "ليس لديك صلاحية لهذا الإجراء.",
@@ -110,6 +126,21 @@ export class AppError extends Error {
   ) {
     super(message ?? messages[code]?.en ?? code);
     this.name = "AppError";
+  }
+}
+export async function readJson(
+  request: Request,
+  limit = 25000,
+): Promise<unknown> {
+  if (Number(request.headers.get("content-length") ?? 0) > limit)
+    throw new AppError(413, "INVALID_INPUT");
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).length > limit)
+    throw new AppError(413, "INVALID_INPUT");
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new AppError(400, "INVALID_INPUT");
   }
 }
 export function errorResponse(error: unknown, locale: Locale = "ar"): Response {

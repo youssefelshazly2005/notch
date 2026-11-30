@@ -13,6 +13,7 @@ export function GraphInspector({
   open,
   recheck,
   rechecking,
+  canRecheck = true,
 }: {
   node: KGNode | undefined;
   detail: KGDetail | null;
@@ -22,6 +23,7 @@ export function GraphInspector({
   open: (item: KGNode) => void;
   recheck: () => void;
   rechecking: boolean;
+  canRecheck?: boolean;
 }) {
   if (!node)
     return (
@@ -95,9 +97,20 @@ export function GraphInspector({
           {node.referenceSource && (
             <section className="kg-detail-group">
               <h3>{t("شرح في المرجع", "Reference explanation")}</h3>
-              <p>{t("لم تُحدد محاضرة منشورة تشرح هذا المفهوم. الشرح الموثّق موجود في المرجع التالي.", "No published teaching lecture has been identified for this concept. Its cited explanation is in this reference.")}</p>
-              <a href={`/sources/${encodeURIComponent(node.referenceSource.id)}?${new URLSearchParams({courseId:node.referenceSource.courseId,lang,...(node.referenceSource.page !== null && {page:String(node.referenceSource.page)})})}`} target="_blank" rel="noreferrer">
-                {node.referenceSource.title}{node.referenceSource.page !== null && ` · ${t("ص", "p.")} ${node.referenceSource.page}`}
+              <p>
+                {t(
+                  "لم تُحدد محاضرة منشورة تشرح هذا المفهوم. الشرح الموثّق موجود في المرجع التالي.",
+                  "No published teaching lecture has been identified for this concept. Its cited explanation is in this reference.",
+                )}
+              </p>
+              <a
+                href={`/sources/${encodeURIComponent(node.referenceSource.id)}?${new URLSearchParams({ courseId: node.referenceSource.courseId, lang, ...(node.referenceSource.page !== null && { page: String(node.referenceSource.page) }) })}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {node.referenceSource.title}
+                {node.referenceSource.page !== null &&
+                  ` · ${t("ص", "p.")} ${node.referenceSource.page}`}
               </a>
             </section>
           )}
@@ -157,10 +170,10 @@ export function GraphInspector({
                   )}
                 </p>
               )}
-              {children.length > 0 && (
+              {children.length > 0 && canRecheck && (
                 <button
                   className="kg-action"
-                  disabled={rechecking}
+                  disabled={rechecking || !canRecheck}
                   onClick={recheck}
                 >
                   {rechecking

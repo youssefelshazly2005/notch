@@ -20,16 +20,19 @@ schema or uploads. The automatic Neon connection and deployment actions are
 scoped to **Preview only** so a Production redeploy cannot overwrite its stable
 connection with the original empty branch's credentials.
 
-Production requires `DEMO_MODE=true`, `TILWA_ENV=pilot`,
-`PILOT_ACCESS_MODE=invite-only`, a private `SESSION_SECRET`, and the existing
-Gemini secret/model configuration. Keep all credential values in Vercel secrets.
+Production account mode requires `ACCOUNT_LOGIN=1`, `DEMO_MODE=false`, a private
+`SESSION_SECRET`, and the existing Gemini secret/model configuration. See
+[learning-platform.md](learning-platform.md) for additive migrations and one-time
+account provisioning. Keep all credential values in Vercel secrets.
 Do not store workspace recovery codes or connection strings in this repository.
 
 ## Verify a release
 
 After pushing the tracked branch, verify that Vercel builds a Production
 deployment, that the public domain resolves to its exact commit, and that
-Instructor recovery opens the existing ML, NN, Math and AI courses and saved
+Instructor password login opens the existing ML, NN, Math and AI courses and saved
 build results. Test the public domain, not only a Preview URL. Recovery links
-contain a private fragment credential and grant access to the shared workspace;
-a plain URL in a new browser does not select that workspace automatically.
+from the former demo are no longer an authentication mechanism in account mode.
+Share the plain public URL; each person signs in with their own account. Uploaded
+course evidence remains shared according to the advisor's course grants, while
+student learning progress and tutor conversations remain personal.

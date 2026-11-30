@@ -36,7 +36,13 @@ import {
   X,
 } from "lucide-react";
 import { FieldArt } from "./FieldArt";
-import { normalizeWorkspaceCode, workspaceCodeFromFragment } from "@/lib/workspace-recovery";
+import { AccountLogin, LearningAssessment, PersonalSettings } from "./accounts";
+import { PortalHub, AccessManager } from "./PortalHub";
+import { AdaptiveLibrary } from "./AdaptiveLibrary";
+import {
+  normalizeWorkspaceCode,
+  workspaceCodeFromFragment,
+} from "@/lib/workspace-recovery";
 import { ClassDashboard, CourseReport } from "./instructor";
 import { AdvisorDashboard } from "./advisor";
 import { CourseConceptMap } from "./CourseConceptMap";
@@ -76,28 +82,46 @@ export function localized(v: any, l: Lang): string {
   if (typeof v === "string" || typeof v === "number") return String(v);
   return v[l] || v.en || v.ar || "";
 }
-export async function request(url: string, body?: any, lang: Lang = "ar", courseId?: string) {
+export async function request(
+  url: string,
+  body?: any,
+  lang: Lang = "ar",
+  courseId?: string,
+) {
   const response = await fetch(url, {
     method: body === undefined ? "GET" : "POST",
     headers:
       body instanceof FormData
-        ? { "Accept-Language": lang, ...(courseId ? { "X-Notch-Course": courseId } : {}) }
-        : { "Content-Type": "application/json", "Accept-Language": lang, ...(courseId ? { "X-Notch-Course": courseId } : {}) },
+        ? {
+            "Accept-Language": lang,
+            ...(courseId ? { "X-Notch-Course": courseId } : {}),
+          }
+        : {
+            "Content-Type": "application/json",
+            "Accept-Language": lang,
+            ...(courseId ? { "X-Notch-Course": courseId } : {}),
+          },
     ...(body === undefined
       ? {}
       : { body: body instanceof FormData ? body : JSON.stringify(body) }),
   });
   const result = await response.json();
   if (!response.ok)
-    throw Object.assign(new Error(
-      localized(
-        result.error?.message || result.message || result.error,
-        lang,
-      ) ||
-        (lang === "ar"
-          ? "تعذّر إتمام الطلب. حاول مرة أخرى."
-          : "Unable to complete the request. Please retry."),
-    ), { code: result.error?.code ?? result.error, currentVersionId: result.currentVersionId });
+    throw Object.assign(
+      new Error(
+        localized(
+          result.error?.message || result.message || result.error,
+          lang,
+        ) ||
+          (lang === "ar"
+            ? "تعذّر إتمام الطلب. حاول مرة أخرى."
+            : "Unable to complete the request. Please retry."),
+      ),
+      {
+        code: result.error?.code ?? result.error,
+        currentVersionId: result.currentVersionId,
+      },
+    );
   return result;
 }
 export function Box({
@@ -164,13 +188,18 @@ const INSTRUCTOR_NAV = [
   ["map", "شجرة المعرفة", "Knowledge tree", Network],
   ["structure", "الهيكل الأكاديمي", "Academic structure", Landmark],
 ] as const;
-const ADVISOR_NAV = [["advising", "طلابي", "My students", Users], ["career", "الخطة المهنية", "Career plan", Compass]] as const;
+const ADVISOR_NAV = [
+  ["advising", "طلابي", "My students", Users],
+  ["career", "الخطة المهنية", "Career plan", Compass],
+] as const;
 export function Workspace({
   inviteOnlyPilot = false,
   openPilot = false,
+  accountLogin = false,
 }: {
   inviteOnlyPilot?: boolean;
   openPilot?: boolean;
+  accountLogin?: boolean;
 }) {
   // English by default; a person's own choice is remembered on their device.
   const [lang, L] = useState<Lang>("en"),
@@ -191,12 +220,17 @@ export function Workspace({
   const t: Translate = (a, b) => (lang === "ar" ? a : b);
   const tr = (v: any) => localized(v, lang);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [buildDestination, setBuildDestination] = useState<{id:string} | null>(null);
+  const [buildDestination, setBuildDestination] = useState<{
+    id: string;
+  } | null>(null);
   const [buildActive, setBuildActive] = useState(false);
   const [buildNotice, setBuildNotice] = useState("");
   useEffect(() => {
     if (!buildActive) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [buildActive]);
@@ -213,7 +247,7 @@ export function Workspace({
   useEffect(() => {
     let cancelled = false;
     const linkedWorkspace = workspaceCodeFromFragment(window.location.hash);
-    if (linkedWorkspace !== null) {
+    if (linkedWorkspace !== null && !accountLogin) {
       RC(linkedWorkspace);
       Q(false);
       return;
@@ -330,14 +364,20 @@ export function Workspace({
         "/api/auth/demo",
         {
           role,
-          ...(normalizeWorkspaceCode(recovery) ? { workspaceCode: normalizeWorkspaceCode(recovery) } : {}),
+          ...(normalizeWorkspaceCode(recovery)
+            ? { workspaceCode: normalizeWorkspaceCode(recovery) }
+            : {}),
           locale: lang,
         },
         lang,
       );
       WC(r.workspaceCode || "");
       if (workspaceCodeFromFragment(window.location.hash) !== null) {
-        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + window.location.search,
+        );
       }
       await refresh();
       go(
@@ -373,12 +413,29 @@ export function Workspace({
     if (s) SI(s.id);
     go("session");
   };
-  const nav: readonly (readonly [string, string, string, any])[] =
+  const baseNav: readonly (readonly [string, string, string, any])[] =
     user?.role === "instructor"
       ? INSTRUCTOR_NAV
       : user?.role === "advisor"
         ? ADVISOR_NAV
         : STUDENT_NAV;
+  const nav: readonly (readonly [string, string, string, any])[] = accountLogin
+    ? [
+        ...baseNav,
+        ["portal", "أنشطة المقرر", "Course workspace", CalendarDays],
+        ...(user?.role === "advisor"
+          ? ([
+              ["map", "شجرة الجامعة", "University tree", Network],
+              [
+                "access",
+                "الحسابات والصلاحيات",
+                "People & permissions",
+                ShieldCheck,
+              ],
+            ] as const)
+          : []),
+      ]
+    : baseNav;
   const roleName = (r: string) =>
     r === "student"
       ? t("الطالب", "Student")
@@ -473,113 +530,134 @@ export function Workspace({
             {error}
           </div>
         )}
-        {openPilot ? (
-          <p>
-            {t(
-              "تجربة مفتوحة ببيانات اصطناعية. اختَر دورك للدخول مباشرة.",
-              "Open test with synthetic data. Choose a role to enter.",
-            )}
-          </p>
+        {accountLogin ? (
+          <AccountLogin
+            lang={lang}
+            t={t}
+            done={async () => {
+              const r = await request("/api/auth/me", undefined, lang);
+              U(r.user);
+              go(
+                r.user.role === "instructor"
+                  ? "build"
+                  : r.user.role === "advisor"
+                    ? "advising"
+                    : "home",
+              );
+              await refresh();
+            }}
+          />
         ) : (
-          <Box cls="login-access">
-            {inviteOnlyPilot && (
-              <p id="pilot-access-instruction">
+          <>
+            {openPilot ? (
+              <p>
                 {t(
-                  "أدخل رمز مساحة التجربة الذي وصلك، ثم اختَر دورك للوصول إلى المصادر المراجَعة. لو سبق الدخول على هذا المتصفح، تقدر تكمل من غير إعادة إدخال الرمز.",
-                  "Enter the pilot workspace code you received, then choose a role to open the reviewed materials. If you have used this browser before, you can continue without entering the code again.",
+                  "تجربة مفتوحة ببيانات اصطناعية. اختَر دورك للدخول مباشرة.",
+                  "Open test with synthetic data. Choose a role to enter.",
                 )}
               </p>
-            )}
-            <label>
-              {inviteOnlyPilot
-                ? t("رمز مساحة التجربة", "Pilot workspace code")
-                : t(
-                    "رمز مساحة سابقة (اختياري)",
-                    "Existing workspace code (optional)",
-                  )}
-              <input
-                value={recovery}
-                onChange={(e) => RC(e.target.value)}
-                type="password"
-                dir="ltr"
-                autoComplete="off"
-                spellCheck={false}
-                aria-describedby={
-                  inviteOnlyPilot
-                    ? "pilot-access-instruction pilot-access-note"
-                    : "pilot-access-note"
-                }
-                placeholder={
-                  inviteOnlyPilot
-                    ? t("الصق رمز المساحة هنا", "Paste your workspace code")
-                    : t("للرجوع من جهاز آخر", "Resume on another device")
-                }
-              />
-            </label>
-            <small id="pilot-access-note">
-              {inviteOnlyPilot
-                ? t(
-                    "هذه تجربة بدعوة فقط، بحسابات وأدوار وبيانات طلاب اصطناعية. تسجيل الخروج يحتفظ بمساحتك على هذا المتصفح.",
-                    "This is an invite-only pilot with synthetic accounts, roles and student records. Signing out preserves your workspace on this browser.",
-                  )
-                : t(
-                    "حسابات وبيانات تعليمية اصطناعية. كل زائر يحصل على مساحة منفصلة. يحتفظ تسجيل الخروج بمساحتك على هذا المتصفح.",
-                    "Synthetic demo accounts and learning records. Each visitor has a separate workspace. Signing out preserves your workspace on this browser.",
-                  )}
-            </small>
-          </Box>
-        )}
-        <div className="role-cards">
-          {(
-            [
-              [
-                "student",
-                "طالب",
-                "Student",
-                GraduationCap,
-                "ذاكر، اسأل، وراجع تقدّمك.",
-                "Study, ask questions and see your progress.",
-              ],
-              [
-                "instructor",
-                "مدرّس",
-                "Instructor",
-                BookOpen,
-                "استورد المصادر واعتمد جلساتك.",
-                "Import sources and publish reviewed sessions.",
-              ],
-              [
-                "advisor",
-                "مرشد أكاديمي",
-                "Advisor",
-                Compass,
-                "افهم الدليل وحدّد الخطوة الجاية.",
-                "Review evidence and guide the next step.",
-              ],
-            ] as const
-          ).map(([r, a, b, Icon, subar, suben]) => (
-            <button
-              key={r}
-              className="role-card"
-              disabled={busy}
-              onClick={() => login(r)}
-            >
-              <span className="sq lavender">
-                <Icon size={25} />
-              </span>
-              <h2>{t(a, b)}</h2>
-              <small>{t(subar, suben)}</small>
-              <span className="textbtn">
-                {t("دخول تجريبي", "Enter demo")}{" "}
-                {lang === "ar" ? (
-                  <ArrowLeft size={17} />
-                ) : (
-                  <ArrowRight size={17} />
+            ) : (
+              <Box cls="login-access">
+                {inviteOnlyPilot && (
+                  <p id="pilot-access-instruction">
+                    {t(
+                      "أدخل رمز مساحة التجربة الذي وصلك، ثم اختَر دورك للوصول إلى المصادر المراجَعة. لو سبق الدخول على هذا المتصفح، تقدر تكمل من غير إعادة إدخال الرمز.",
+                      "Enter the pilot workspace code you received, then choose a role to open the reviewed materials. If you have used this browser before, you can continue without entering the code again.",
+                    )}
+                  </p>
                 )}
-              </span>
-            </button>
-          ))}
-        </div>
+                <label>
+                  {inviteOnlyPilot
+                    ? t("رمز مساحة التجربة", "Pilot workspace code")
+                    : t(
+                        "رمز مساحة سابقة (اختياري)",
+                        "Existing workspace code (optional)",
+                      )}
+                  <input
+                    value={recovery}
+                    onChange={(e) => RC(e.target.value)}
+                    type="password"
+                    dir="ltr"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-describedby={
+                      inviteOnlyPilot
+                        ? "pilot-access-instruction pilot-access-note"
+                        : "pilot-access-note"
+                    }
+                    placeholder={
+                      inviteOnlyPilot
+                        ? t("الصق رمز المساحة هنا", "Paste your workspace code")
+                        : t("للرجوع من جهاز آخر", "Resume on another device")
+                    }
+                  />
+                </label>
+                <small id="pilot-access-note">
+                  {inviteOnlyPilot
+                    ? t(
+                        "هذه تجربة بدعوة فقط، بحسابات وأدوار وبيانات طلاب اصطناعية. تسجيل الخروج يحتفظ بمساحتك على هذا المتصفح.",
+                        "This is an invite-only pilot with synthetic accounts, roles and student records. Signing out preserves your workspace on this browser.",
+                      )
+                    : t(
+                        "حسابات وبيانات تعليمية اصطناعية. كل زائر يحصل على مساحة منفصلة. يحتفظ تسجيل الخروج بمساحتك على هذا المتصفح.",
+                        "Synthetic demo accounts and learning records. Each visitor has a separate workspace. Signing out preserves your workspace on this browser.",
+                      )}
+                </small>
+              </Box>
+            )}
+            <div className="role-cards">
+              {(
+                [
+                  [
+                    "student",
+                    "طالب",
+                    "Student",
+                    GraduationCap,
+                    "ذاكر، اسأل، وراجع تقدّمك.",
+                    "Study, ask questions and see your progress.",
+                  ],
+                  [
+                    "instructor",
+                    "مدرّس",
+                    "Instructor",
+                    BookOpen,
+                    "استورد المصادر واعتمد جلساتك.",
+                    "Import sources and publish reviewed sessions.",
+                  ],
+                  [
+                    "advisor",
+                    "مرشد أكاديمي",
+                    "Advisor",
+                    Compass,
+                    "افهم الدليل وحدّد الخطوة الجاية.",
+                    "Review evidence and guide the next step.",
+                  ],
+                ] as const
+              ).map(([r, a, b, Icon, subar, suben]) => (
+                <button
+                  key={r}
+                  className="role-card"
+                  disabled={busy}
+                  onClick={() => login(r)}
+                >
+                  <span className="sq lavender">
+                    <Icon size={25} />
+                  </span>
+                  <h2>{t(a, b)}</h2>
+                  <small>{t(subar, suben)}</small>
+                  <span className="textbtn">
+                    {t("دخول تجريبي", "Enter demo")}{" "}
+                    {lang === "ar" ? (
+                      <ArrowLeft size={17} />
+                    ) : (
+                      <ArrowRight size={17} />
+                    )}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </main>
     );
   return (
@@ -605,7 +683,12 @@ export function Workspace({
             </strong>
           </div>
           <div className="toolbar">
-            <CourseSwitcher catalog={catalog} lang={lang} t={t} disabled={buildActive} />
+            <CourseSwitcher
+              catalog={catalog}
+              lang={lang}
+              t={t}
+              disabled={buildActive}
+            />
             <button onClick={switchLanguage}>
               <Languages size={17} />
               {lang === "ar" ? "English" : "العربية"}
@@ -657,10 +740,78 @@ export function Workspace({
                 {t("إعادة المحاولة", "Retry")}
               </Button>
             </Box>
+          ) : data.emptyWorkspace ? (
+            <>
+              <Box>
+                <h1>{t("حسابك جاهز", "Your account is ready")}</h1>
+                <p>
+                  {t(
+                    "اطلب من المرشد إسناد المقررات لحسابك. بيانات الحساب وتفضيلاتك متاحة هنا.",
+                    "Ask your advisor to assign your courses. You can manage your account and preferences here.",
+                  )}
+                </p>
+                <Button onClick={() => refresh().catch((e) => E(e.message))}>
+                  {t("تحديث المقررات", "Refresh courses")}
+                </Button>
+              </Box>
+              <PersonalSettings
+                lang={lang}
+                t={t}
+                role={user.role}
+                profile={data.learnerProfile}
+                refresh={refresh}
+                onError={E}
+                signedOut={() => {
+                  U(null);
+                  D(null);
+                }}
+              />
+            </>
           ) : user?.role === "student" && data.consent === null ? (
             <ConsentGate lang={lang} t={t} onError={E} done={() => refresh()} />
+          ) : accountLogin &&
+            user?.role === "student" &&
+            !data.learnerProfile?.onboarded ? (
+            <LearningAssessment lang={lang} t={t} onError={E} done={refresh} />
           ) : (
             <>
+              {view === "portal" && (
+                <PortalHub
+                  lang={lang}
+                  t={t}
+                  role={user.role}
+                  onError={E}
+                  items={data.items}
+                  courseId={catalog?.current}
+                />
+              )}
+              {accountLogin &&
+                ["assignments", "calendar", "grades"].includes(view) && (
+                  <PortalHub
+                    key={view}
+                    initialSection={
+                      view === "calendar"
+                        ? "calendar"
+                        : view === "grades"
+                          ? "submission"
+                          : "assignment"
+                    }
+                    lang={lang}
+                    t={t}
+                    role={user.role}
+                    onError={E}
+                    items={data.items}
+                    courseId={catalog?.current}
+                  />
+                )}
+              {view === "access" && user.role === "advisor" && (
+                <AccessManager
+                  lang={lang}
+                  t={t}
+                  onError={E}
+                  courses={catalog?.courses ?? []}
+                />
+              )}
               {view === "finish" && (
                 <CourseFinish
                   data={data}
@@ -676,26 +827,53 @@ export function Workspace({
                 <CourseReport lang={lang} t={t} onError={E} />
               )}
               {user?.role === "instructor" && (
-                <div hidden={view !== "build"} style={view !== "build" ? { display: "none" } : undefined}>
-                  <BuildStudio key={user.tenantId + ":" + user.userId} lang={lang} t={t} onError={E} go={go} catalog={catalog} destination={buildDestination} storageKey={`notch.build.course.${user.tenantId}.${user.userId}`} onActive={setBuildActive} onNotice={setBuildNotice} />
+                <div
+                  hidden={view !== "build"}
+                  style={view !== "build" ? { display: "none" } : undefined}
+                >
+                  <BuildStudio
+                    key={user.tenantId + ":" + user.userId}
+                    lang={lang}
+                    t={t}
+                    onError={E}
+                    go={go}
+                    catalog={catalog}
+                    destination={buildDestination}
+                    storageKey={`notch.build.course.${user.tenantId}.${user.userId}`}
+                    onActive={setBuildActive}
+                    onNotice={setBuildNotice}
+                  />
                 </div>
               )}
-              {buildNotice && view !== "build" && user?.role === "instructor" && (
-                <div className="notice" role="status">{buildNotice}{" "}<button className="textbtn" onClick={() => go("build")}>{t("عرض التقدم والمراجعة", "View progress / review")}</button></div>
-              )}
+              {buildNotice &&
+                view !== "build" &&
+                user?.role === "instructor" && (
+                  <div className="notice" role="status">
+                    {buildNotice}{" "}
+                    <button className="textbtn" onClick={() => go("build")}>
+                      {t("عرض التقدم والمراجعة", "View progress / review")}
+                    </button>
+                  </div>
+                )}
               {view === "structure" && (
                 <AcademicStructure
                   lang={lang}
                   t={t}
                   onError={E}
                   canEdit={user?.role === "instructor"}
+                  allowWorkspaceReset={!accountLogin}
                   onCatalogChange={setCatalog}
-                  onCourseCreated={id => {
+                  onCourseCreated={(id) => {
                     if (buildActive) {
-                      N(t("تمت إضافة المقرر. اختره بعد انتهاء العمل الجاري.", "Course added. Select it after the current work finishes."));
+                      N(
+                        t(
+                          "تمت إضافة المقرر. اختره بعد انتهاء العمل الجاري.",
+                          "Course added. Select it after the current work finishes.",
+                        ),
+                      );
                       return;
                     }
-                    setBuildDestination({id});
+                    setBuildDestination({ id });
                     go("build");
                   }}
                 />
@@ -760,59 +938,70 @@ export function Workspace({
                   resume={() => chooseSession()}
                 />
               )}
-              {view === "courses" && (
-                <>
-                  <Head
-                    title={t("مقرراتي الدراسية", "My courses")}
-                    sub={t(
-                      "من الوحدة، للمحاضرة، لخطوتك الجاية.",
-                      "From module to lecture to your next step.",
-                    )}
+              {view === "courses" &&
+                accountLogin &&
+                user.role === "student" && (
+                  <AdaptiveLibrary
+                    lang={lang}
+                    t={t}
+                    onError={E}
+                    courseId={catalog?.current}
                   />
-                  {(data.courses || []).map((c: RowData) => (
-                    <Box key={c.id}>
-                      <span className="badge lavender">
-                        <bdi>{c.id}</bdi>
-                      </span>
-                      <h2>{tr(c.data.title || c.data.name)}</h2>
-                      <p>{tr(c.data.description)}</p>
-                      <Button
-                        onClick={() =>
-                          perform("enroll", {
-                            courseId: c.data.code || "CET351",
-                          })
-                        }
-                      >
-                        {t("تسجيل الالتحاق", "Enroll")}
-                      </Button>
-                      <h3 className="end">
-                        {t("وحدة تقييم النماذج", "Model evaluation module")}
-                      </h3>
-                      {(data.sessions || []).map((s: RowData) => (
-                        <div className="row" key={s.id}>
-                          <span>
-                            <small>
-                              {t("المحاضرة", "Lecture")} {s.data.lecture}
-                            </small>
-                            <strong>{tr(s.data.title)}</strong>
-                            <small>
-                              {s.data.fixture
-                                ? t(
-                                    "محتوى تكميلي تجريبي معتمد",
-                                    "Reviewed pilot supplement",
-                                  )
-                                : tr(s.data.sourceLabel)}
-                            </small>
-                          </span>
-                          <Button primary onClick={() => chooseSession(s)}>
-                            {t("فتح الجلسة", "Open session")}
-                          </Button>
-                        </div>
-                      ))}
-                    </Box>
-                  ))}
-                </>
-              )}
+                )}
+              {view === "courses" &&
+                !(accountLogin && user.role === "student") && (
+                  <>
+                    <Head
+                      title={t("مقرراتي الدراسية", "My courses")}
+                      sub={t(
+                        "من الوحدة، للمحاضرة، لخطوتك الجاية.",
+                        "From module to lecture to your next step.",
+                      )}
+                    />
+                    {(data.courses || []).map((c: RowData) => (
+                      <Box key={c.id}>
+                        <span className="badge lavender">
+                          <bdi>{c.id}</bdi>
+                        </span>
+                        <h2>{tr(c.data.title || c.data.name)}</h2>
+                        <p>{tr(c.data.description)}</p>
+                        <Button
+                          onClick={() =>
+                            perform("enroll", {
+                              courseId: c.data.code || "CET351",
+                            })
+                          }
+                        >
+                          {t("تسجيل الالتحاق", "Enroll")}
+                        </Button>
+                        <h3 className="end">
+                          {t("وحدة تقييم النماذج", "Model evaluation module")}
+                        </h3>
+                        {(data.sessions || []).map((s: RowData) => (
+                          <div className="row" key={s.id}>
+                            <span>
+                              <small>
+                                {t("المحاضرة", "Lecture")} {s.data.lecture}
+                              </small>
+                              <strong>{tr(s.data.title)}</strong>
+                              <small>
+                                {s.data.fixture
+                                  ? t(
+                                      "محتوى تكميلي تجريبي معتمد",
+                                      "Reviewed pilot supplement",
+                                    )
+                                  : tr(s.data.sourceLabel)}
+                              </small>
+                            </span>
+                            <Button primary onClick={() => chooseSession(s)}>
+                              {t("فتح الجلسة", "Open session")}
+                            </Button>
+                          </div>
+                        ))}
+                      </Box>
+                    ))}
+                  </>
+                )}
               {view === "session" && (
                 <SessionPanel
                   session={session}
@@ -838,7 +1027,7 @@ export function Workspace({
                   path={data.path}
                 />
               )}
-              {view === "assignments" && (
+              {view === "assignments" && !accountLogin && (
                 <Assignments
                   data={data}
                   user={user}
@@ -876,7 +1065,9 @@ export function Workspace({
                   lang={lang}
                   t={t}
                   onError={E}
-                  onPreview={() => login("student")}
+                  onPreview={() =>
+                    accountLogin ? go("portal") : login("student")
+                  }
                   go={go}
                 />
               )}
@@ -884,10 +1075,26 @@ export function Workspace({
                 <Roadmap data={data} lang={lang} t={t} learn={learn} />
               )}
               {view === "map" && user?.role === "instructor" && (
-                <HierarchicalKnowledgeMap contextKey={user.tenantId + "/" + user.userId} lang={lang} t={t} onError={E} go={go} onRecheck={id => { setBuildDestination({id}); go("build"); }} />
+                <HierarchicalKnowledgeMap
+                  contextKey={user.tenantId + "/" + user.userId}
+                  lang={lang}
+                  t={t}
+                  onError={E}
+                  go={go}
+                  onRecheck={(id) => {
+                    setBuildDestination({ id });
+                    go("build");
+                  }}
+                />
               )}
               {view === "map" && user?.role === "advisor" && (
-                <LearningMap data={data} lang={lang} t={t} go={go} />
+                <HierarchicalKnowledgeMap
+                  contextKey={user.tenantId + "/" + user.userId}
+                  lang={lang}
+                  t={t}
+                  onError={E}
+                  go={go}
+                />
               )}
               {view === "status" && (
                 <StatusPage
@@ -952,7 +1159,7 @@ export function Workspace({
                   </Box>
                 </>
               )}
-              {view === "calendar" && (
+              {view === "calendar" && !accountLogin && (
                 <>
                   <Head
                     title={t("التقويم والإعلانات", "Calendar & announcements")}
@@ -984,7 +1191,7 @@ export function Workspace({
                   </Box>
                 </>
               )}
-              {view === "grades" && (
+              {view === "grades" && !accountLogin && (
                 <>
                   <Head
                     title={t("الدرجات الرسمية", "Official grades")}
@@ -1018,90 +1225,125 @@ export function Workspace({
               {view === "teaching" && (
                 <ClassDashboard lang={lang} t={t} onError={E} go={go} />
               )}
-              {view === "interventions" && user.role === "instructor" && <Teaching data={data} lang={lang} t={t} perform={perform} busy={busy} />}
+              {view === "interventions" && user.role === "instructor" && (
+                <Teaching
+                  data={data}
+                  lang={lang}
+                  t={t}
+                  perform={perform}
+                  busy={busy}
+                />
+              )}
               {view === "qms" && <Quality data={data} t={t} lang={lang} />}
               {view === "advising" && (
                 <AdvisorDashboard lang={lang} t={t} onError={E} />
               )}
               {view === "settings" && (
                 <>
-                  <Head title={t("تفضيلات التعلّم", "Learning preferences")} />
-                  <Box>
-                    <label>
-                      {t(
-                        "لغة الشرح، مستقلة عن لغة الواجهة",
-                        "Lesson language, separate from interface language",
-                      )}
-                      <select
-                        value={lessonLanguage}
-                        onChange={(e) => LL(e.target.value)}
-                      >
-                        <option value="ar">العربية</option>
-                        <option value="en">English</option>
-                        <option value="mixed">عربي + English terms</option>
-                      </select>
-                    </label>
-                    <label>
-                      {t("طريقة العرض", "Presentation")}
-                      <select
-                        value={presentation}
-                        onChange={(e) => PP(e.target.value)}
-                      >
-                        {[
-                          ["short", "مختصر", "Short"],
-                          ["detailed", "تفصيلي", "Detailed"],
-                          ["steps", "خطوة بخطوة", "Step by step"],
-                          ["example", "مثال محلول", "Worked example"],
-                        ].map(([v, a, b]) => (
-                          <option value={v} key={v}>
-                            {t(a, b)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <Button
-                      primary
-                      disabled={busy}
-                      onClick={() =>
-                        perform("preferences", {
-                          lessonLanguage,
-                          presentation,
-                          uiLanguage: lang,
-                        })
-                      }
-                    >
-                      {t("حفظ التفضيلات", "Save preferences")}
-                    </Button>
-                    {workspaceCode && (
-                      <div className="notice">
-                        <strong>
-                          {t("رمز العودة لمساحتك", "Workspace recovery code")}
-                        </strong>
-                        <code>{workspaceCode}</code>
-                        <a href={`/#workspace=${encodeURIComponent(workspaceCode)}`}>
-                          {t("رابط استرجاع نفس الملفات في متصفح آخر", "Resume these files in another browser")}
-                        </a>
-                        <small>
-                          {t(
-                            "احتفظ به للعودة من متصفح آخر. يتيح الوصول لحسابات الديمو الثلاثة في مساحتك.",
-                            "Keep it to resume in another browser. It grants access to all three demo roles in this workspace.",
-                          )}
-                        </small>
-                      </div>
-                    )}
-                    <Button onClick={logout}>
-                      <LogOut size={16} />
-                      {t("تسجيل الخروج", "Sign out")}
-                    </Button>
-                  </Box>
-                  {user?.role === "student" && data.consent && (
-                    <PrivacyBox
-                      data={data}
+                  {accountLogin ? (
+                    <PersonalSettings
                       lang={lang}
                       t={t}
+                      profile={data.learnerProfile}
                       refresh={refresh}
                       onError={E}
+                      role={user.role}
+                      signedOut={() => {
+                        U(null);
+                        D(null);
+                      }}
                     />
+                  ) : (
+                    <>
+                      <Head
+                        title={t("تفضيلات التعلّم", "Learning preferences")}
+                      />
+                      <Box>
+                        <label>
+                          {t(
+                            "لغة الشرح، مستقلة عن لغة الواجهة",
+                            "Lesson language, separate from interface language",
+                          )}
+                          <select
+                            value={lessonLanguage}
+                            onChange={(e) => LL(e.target.value)}
+                          >
+                            <option value="ar">العربية</option>
+                            <option value="en">English</option>
+                            <option value="mixed">عربي + English terms</option>
+                          </select>
+                        </label>
+                        <label>
+                          {t("طريقة العرض", "Presentation")}
+                          <select
+                            value={presentation}
+                            onChange={(e) => PP(e.target.value)}
+                          >
+                            {[
+                              ["short", "مختصر", "Short"],
+                              ["detailed", "تفصيلي", "Detailed"],
+                              ["steps", "خطوة بخطوة", "Step by step"],
+                              ["example", "مثال محلول", "Worked example"],
+                            ].map(([v, a, b]) => (
+                              <option value={v} key={v}>
+                                {t(a, b)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <Button
+                          primary
+                          disabled={busy}
+                          onClick={() =>
+                            perform("preferences", {
+                              lessonLanguage,
+                              presentation,
+                              uiLanguage: lang,
+                            })
+                          }
+                        >
+                          {t("حفظ التفضيلات", "Save preferences")}
+                        </Button>
+                        {workspaceCode && (
+                          <div className="notice">
+                            <strong>
+                              {t(
+                                "رمز العودة لمساحتك",
+                                "Workspace recovery code",
+                              )}
+                            </strong>
+                            <code>{workspaceCode}</code>
+                            <a
+                              href={`/#workspace=${encodeURIComponent(workspaceCode)}`}
+                            >
+                              {t(
+                                "رابط استرجاع نفس الملفات في متصفح آخر",
+                                "Resume these files in another browser",
+                              )}
+                            </a>
+                            <small>
+                              {t(
+                                "احتفظ به للعودة من متصفح آخر. يتيح الوصول لحسابات الديمو الثلاثة في مساحتك.",
+                                "Keep it to resume in another browser. It grants access to all three demo roles in this workspace.",
+                              )}
+                            </small>
+                          </div>
+                        )}
+                        <Button onClick={logout}>
+                          <LogOut size={16} />
+                          {t("تسجيل الخروج", "Sign out")}
+                        </Button>
+                      </Box>
+                      {user?.role === "student" && data.consent && (
+                        <PrivacyBox
+                          data={data}
+                          lang={lang}
+                          t={t}
+                          refresh={refresh}
+                          onError={E}
+                        />
+                      )}
+                    </>
                   )}
                 </>
               )}
@@ -1109,8 +1351,12 @@ export function Workspace({
           )}
           <footer className="workspace-note">
             {t(
-              "تجربة Notch · بيانات أشخاص وسجل مؤسسي اصطناعي",
-              "Notch pilot · Synthetic people and institutional history",
+              accountLogin
+                ? "Notch · مساحة تعلّمك الخاصة"
+                : "تجربة Notch · بيانات أشخاص وسجل مؤسسي اصطناعي",
+              accountLogin
+                ? "Notch · Your personal learning space"
+                : "Notch pilot · Synthetic people and institutional history",
             )}{" "}
             ·{" "}
             {data?.mode === "local"
@@ -2981,7 +3227,7 @@ function Advising({
   );
 }
 
-function useModalFocus(open: boolean, onClose: () => void) {
+export function useModalFocus(open: boolean, onClose: () => void) {
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -3074,4 +3320,3 @@ function LessonContent({
     </div>
   );
 }
-

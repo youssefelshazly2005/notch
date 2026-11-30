@@ -333,8 +333,9 @@ export async function catalogAction(ctx: AuthContext, raw: unknown) {
       // Testing phase: everyone in the workspace can open every course in their own role.
       await tx.query(
         `INSERT INTO course_access(tenant_id,user_id,course_id,access_role,can_review,can_publish)
-         SELECT tenant_id,user_id,$2,role,role='instructor',role='instructor' FROM memberships WHERE tenant_id=$1 AND active`,
-        [ctx.tenantId, courseId],
+         SELECT tenant_id,user_id,$2,role,role='instructor',role='instructor' FROM memberships WHERE tenant_id=$1 AND active
+         AND (NOT $3::boolean OR user_id=$4 OR role='advisor')`,
+        [ctx.tenantId, courseId, process.env.ACCOUNT_LOGIN === "1", ctx.userId],
       );
       return courseId;
     };
@@ -771,6 +772,7 @@ export async function unionTree(
  * People, their roles and (unless asked otherwise) the academic structure stay.
  */
 async function resetWorkspace(ctx: AuthContext, keepStructure: boolean) {
+  if (process.env.ACCOUNT_LOGIN === "1") throw new AppError(403, "FORBIDDEN");
   const conn = db.tenant(ctx.tenantId);
   const synthetic = await conn.query(
     "SELECT 1 FROM tenants WHERE id=$1 AND synthetic=true",

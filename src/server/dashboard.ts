@@ -104,8 +104,8 @@ export async function instructorDashboard(
   const conn = db.tenant(ctx.tenantId);
   const students = (
     await conn.query<{ user_id: string; name: Label }>(
-      "SELECT c.user_id,u.name FROM course_access c JOIN users u ON u.tenant_id=c.tenant_id AND u.id=c.user_id WHERE c.tenant_id=$1 AND c.course_id=$2 AND c.access_role='student' AND c.active=true ORDER BY c.user_id",
-      [ctx.tenantId, ctx.courseId],
+      "SELECT c.user_id,u.name FROM course_access c JOIN users u ON u.tenant_id=c.tenant_id AND u.id=c.user_id WHERE c.tenant_id=$1 AND c.course_id=$2 AND c.access_role='student' AND c.active=true AND (NOT $3::boolean OR EXISTS(SELECT 1 FROM login_accounts a WHERE a.tenant_id=c.tenant_id AND a.user_id=c.user_id)) ORDER BY c.user_id",
+      [ctx.tenantId, ctx.courseId, process.env.ACCOUNT_LOGIN === "1"],
     )
   ).rows;
   if (onlyStudents) {

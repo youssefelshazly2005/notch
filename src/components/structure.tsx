@@ -317,6 +317,7 @@ export function AcademicStructure({
   t,
   onError,
   canEdit,
+  allowWorkspaceReset=true,
   onCatalogChange,
   onCourseCreated,
 }: {
@@ -324,6 +325,7 @@ export function AcademicStructure({
   t: Translate;
   onError: (message: string) => void;
   canEdit: boolean;
+  allowWorkspaceReset?: boolean;
   onCatalogChange?: (catalog: Catalog) => void;
   onCourseCreated?: (id: string) => void;
 }) {
@@ -801,7 +803,7 @@ export function AcademicStructure({
           </details>
         </Box>
       )}
-      {canEdit && <ResetBox lang={lang} t={t} onError={onError} />}
+      {canEdit && allowWorkspaceReset && <ResetBox lang={lang} t={t} onError={onError} />}
     </>
   );
 }

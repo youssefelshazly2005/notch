@@ -7,6 +7,7 @@ export default async function Page() {
     <Workspace
       inviteOnlyPilot={isInviteOnlyPilot()}
       openPilot={openPilotTenant() !== null}
+      accountLogin={process.env.ACCOUNT_LOGIN === "1"}
     />
   );
 }

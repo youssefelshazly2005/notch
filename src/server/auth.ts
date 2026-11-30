@@ -22,6 +22,7 @@ export type CourseOperation =
   "read" | "tutor" | "practice" | "generate" | "write" | "review" | "publish";
 export function assertDemoMode(): void {
   if (
+    process.env.ACCOUNT_LOGIN === "1" ||
     process.env.DEMO_MODE !== "true" ||
     process.env.TILWA_ENV === "production" ||
     (process.env.VERCEL_ENV === "production" && !isInviteOnlyPilot())
@@ -102,6 +103,7 @@ export function setCookie(
 export async function createSession(
   tenantId: string,
   userId: string,
+  method: "demo" | "password" = "demo",
 ): Promise<string> {
   secret();
   const id = randomUUID(),
@@ -109,8 +111,8 @@ export async function createSession(
   await db
     .tenant(tenantId)
     .query(
-      "INSERT INTO auth_sessions(tenant_id,id,user_id,expires_at) VALUES($1,$2,$3,$4)",
-      [tenantId, id, userId, new Date(exp * 1000).toISOString()],
+      "INSERT INTO auth_sessions(tenant_id,id,user_id,expires_at,authentication_method) VALUES($1,$2,$3,$4,$5)",
+      [tenantId, id, userId, new Date(exp * 1000).toISOString(), method],
     );
   const payload = Buffer.from(
     JSON.stringify({ tid: tenantId, sid: id, uid: userId, exp }),
@@ -129,8 +131,14 @@ export async function requireAuth(
   const { rows } = await db
     .tenant(data.tid)
     .query<{ role: Role; name: { ar: string; en: string } }>(
-      `SELECT m.role,u.name FROM auth_sessions s JOIN memberships m ON m.tenant_id=s.tenant_id AND m.user_id=s.user_id JOIN users u ON u.tenant_id=s.tenant_id AND u.id=s.user_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=$2 AND s.user_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now() AND m.active=true AND (NOT $4::boolean OR t.synthetic=true)`,
-      [data.tid, data.sid, data.uid, isInviteOnlyPilot()],
+      `SELECT m.role,u.name FROM auth_sessions s JOIN memberships m ON m.tenant_id=s.tenant_id AND m.user_id=s.user_id JOIN users u ON u.tenant_id=s.tenant_id AND u.id=s.user_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=$2 AND s.user_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now() AND m.active=true AND (NOT $4::boolean OR t.synthetic=true) AND (NOT $5::boolean OR (s.authentication_method='password' AND EXISTS(SELECT 1 FROM login_accounts a WHERE a.tenant_id=s.tenant_id AND a.user_id=s.user_id)))`,
+      [
+        data.tid,
+        data.sid,
+        data.uid,
+        isInviteOnlyPilot(),
+        process.env.ACCOUNT_LOGIN === "1",
+      ],
     );
   if (!rows[0]) throw new AppError(401, "UNAUTHORIZED");
   if (roles && !roles.includes(rows[0].role))
@@ -146,8 +154,13 @@ export async function requireAuth(
       )
   ).rows.map((r) => r.course_id);
   // Explicit scope is opt-in for instructor build endpoints; never fall back to another course.
-  const explicit = allowCourseOverride ? request.headers.get("X-Notch-Course") : null;
-  if (explicit && (rows[0].role !== "instructor" || !courses.includes(explicit)))
+  const explicit = allowCourseOverride
+    ? request.headers.get("X-Notch-Course")
+    : null;
+  if (
+    explicit &&
+    (rows[0].role !== "instructor" || !courses.includes(explicit))
+  )
     throw new AppError(403, "FORBIDDEN");
   const wanted = explicit || cookieValue(request, COURSE_COOKIE);
   return {

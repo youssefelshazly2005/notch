@@ -85,7 +85,7 @@ export function HierarchicalKnowledgeMap({
   go: (view: string) => void;
   courseId?: string;
   contextKey?: string;
-  onRecheck: (courseId: string) => void;
+  onRecheck?: (courseId: string) => void;
 }) {
   const key = contextKey && JSON.stringify([contextKey, courseId || ""]);
   const [frame, setFrame] = useState<Frame>(
@@ -223,7 +223,10 @@ export function HierarchicalKnowledgeMap({
     const token = ++sequence.current;
     if (node.kind === "concept") {
       const source = node.sourceCourse;
-      if (source && (source.id !== scopeId || source.lectureId !== lecture?.id)) {
+      if (
+        source &&
+        (source.id !== scopeId || source.lectureId !== lecture?.id)
+      ) {
         onError("");
         try {
           const [sourceCourse, sourceLecture] = await Promise.all([
@@ -343,10 +346,12 @@ export function HierarchicalKnowledgeMap({
           </span>
           <h1>{t("خريطة المعرفة", "Knowledge graph")}</h1>
         </div>
-        <button className="kg-action" onClick={() => setEditor(true)}>
-          <Pencil size={15} />
-          {t("محرر العلاقات", "Relationship editor")}
-        </button>
+        {onRecheck && (
+          <button className="kg-action" onClick={() => setEditor(true)}>
+            <Pencil size={15} />
+            {t("محرر العلاقات", "Relationship editor")}
+          </button>
+        )}
       </header>
       <nav
         className="kg-crumbs"
@@ -522,6 +527,7 @@ export function HierarchicalKnowledgeMap({
           t={t}
           open={(n) => void openNode(n)}
           rechecking={rechecking}
+          canRecheck={!!onRecheck}
           recheck={async () => {
             if (
               selected?.kind !== "lecture" ||
@@ -538,7 +544,7 @@ export function HierarchicalKnowledgeMap({
                 lang,
                 selected.courseId,
               );
-              onRecheck(selected.courseId);
+              onRecheck?.(selected.courseId);
             } catch (e) {
               onError((e as Error).message);
             } finally {
