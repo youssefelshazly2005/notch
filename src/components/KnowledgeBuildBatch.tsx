@@ -388,7 +388,10 @@ export function KnowledgeBuildBatch({
             >
               {rows.some((r) => r.state === "error")
                 ? t("أعد محاولة الرفع", "Retry upload")
-                : t("ارفع وابدأ المعالجة", "Upload and start build")}
+                : t(
+                    "ارفع وحلّل الملفات تلقائيًا",
+                    "Upload and analyze automatically",
+                  )}
             </Button>
           </>
         )}

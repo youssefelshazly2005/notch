@@ -130,8 +130,15 @@ export async function requireAuth(
   const data = decode(token);
   const { rows } = await db
     .tenant(data.tid)
-    .query<{ role: Role; name: { ar: string; en: string }; courses: string[] }>(
-      `SELECT m.role,u.name,ARRAY(SELECT c.course_id FROM course_access c WHERE c.tenant_id=s.tenant_id AND c.user_id=s.user_id AND c.active ORDER BY c.course_id) AS courses FROM auth_sessions s JOIN memberships m ON m.tenant_id=s.tenant_id AND m.user_id=s.user_id JOIN users u ON u.tenant_id=s.tenant_id AND u.id=s.user_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=$2 AND s.user_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now() AND m.active=true AND (NOT $4::boolean OR t.synthetic=true) AND (NOT $5::boolean OR (s.authentication_method='password' AND EXISTS(SELECT 1 FROM login_accounts a WHERE a.tenant_id=s.tenant_id AND a.user_id=s.user_id)))`,
+    .query<{
+      role: Role;
+      name: { ar: string; en: string };
+      courses: string[];
+      selected_courses: string[] | null;
+    }>(
+      `SELECT m.role,u.name,ARRAY(SELECT c.course_id FROM course_access c WHERE c.tenant_id=s.tenant_id AND c.user_id=s.user_id AND c.active ORDER BY c.course_id) AS courses,
+       (SELECT r.data->'courses' FROM records r WHERE r.tenant_id=s.tenant_id AND r.owner_id=s.user_id AND r.course_id IS NULL AND r.id='student_course_selection:'||s.user_id AND r.kind='student_course_selection') AS selected_courses
+       FROM auth_sessions s JOIN memberships m ON m.tenant_id=s.tenant_id AND m.user_id=s.user_id JOIN users u ON u.tenant_id=s.tenant_id AND u.id=s.user_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=$2 AND s.user_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now() AND m.active=true AND (NOT $4::boolean OR t.synthetic=true) AND (NOT $5::boolean OR (s.authentication_method='password' AND EXISTS(SELECT 1 FROM login_accounts a WHERE a.tenant_id=s.tenant_id AND a.user_id=s.user_id)))`,
       [
         data.tid,
         data.sid,
@@ -145,7 +152,12 @@ export async function requireAuth(
     throw new AppError(403, "FORBIDDEN");
   // The open course is the one remembered for this browser, when the user may open it;
   // otherwise the first course of the workspace, never one that merely sorts first.
-  const courses = rows[0].courses;
+  const courses =
+    process.env.ACCOUNT_LOGIN === "1" &&
+    rows[0].role === "student" &&
+    rows[0].selected_courses
+      ? rows[0].courses.filter((id) => rows[0].selected_courses!.includes(id))
+      : rows[0].courses;
   // Explicit scope is opt-in for instructor build endpoints; never fall back to another course.
   const explicit = allowCourseOverride
     ? request.headers.get("X-Notch-Course")
@@ -189,8 +201,10 @@ export async function authorizeCourseInTransaction(
     can_review: boolean;
     can_publish: boolean;
   }>(
-    `SELECT m.role,c.can_review,c.can_publish FROM memberships m JOIN course_access c ON c.tenant_id=m.tenant_id AND c.user_id=m.user_id WHERE m.tenant_id=$1 AND m.user_id=$2 AND c.course_id=$3 AND m.active AND c.active`,
-    [ctx.tenantId, ctx.userId, courseId],
+    `SELECT m.role,c.can_review,c.can_publish FROM memberships m JOIN course_access c ON c.tenant_id=m.tenant_id AND c.user_id=m.user_id WHERE m.tenant_id=$1 AND m.user_id=$2 AND c.course_id=$3 AND m.active AND c.active
+     AND (NOT $4::boolean OR m.role<>'student' OR NOT EXISTS(SELECT 1 FROM records r WHERE r.tenant_id=$1 AND r.owner_id=$2 AND r.course_id IS NULL AND r.kind='student_course_selection' AND r.id='student_course_selection:'||$2)
+     OR EXISTS(SELECT 1 FROM records r WHERE r.tenant_id=$1 AND r.owner_id=$2 AND r.course_id IS NULL AND r.kind='student_course_selection' AND r.id='student_course_selection:'||$2 AND (r.data->'courses') ? $3))`,
+    [ctx.tenantId, ctx.userId, courseId, process.env.ACCOUNT_LOGIN === "1"],
   );
   const access = rows[0];
   if (!access || access.role !== ctx.role)

@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   ArrowRight,
+  BookOpen,
   Check,
   Compass,
   LockKeyhole,
@@ -10,6 +11,144 @@ import {
 } from "lucide-react";
 import { Box, Button, request, type Translate } from "./Workspace";
 type Lang = "ar" | "en";
+export function CourseEnrollment({
+  lang,
+  t,
+  current,
+  done,
+  onError,
+  editing = false,
+}: {
+  lang: Lang;
+  t: Translate;
+  current?: string;
+  done: () => Promise<unknown> | void;
+  onError: (message: string) => void;
+  editing?: boolean;
+}) {
+  const [courses, C] = useState<
+    { id: string; code: string; title: { ar: string; en: string } }[]
+  >([]);
+  const [selected, S] = useState<string[]>([]);
+  const [busy, B] = useState(false);
+  const [loading, L] = useState(true);
+  useEffect(() => {
+    let active = true;
+    request("/api/enrollment", undefined, lang)
+      .then((result) => {
+        if (!active) return;
+        C(result.courses);
+        const initial = result.completed
+          ? result.selectedCourseIds.filter((id: string) =>
+              result.courses.some((c: { id: string }) => c.id === id),
+            )
+          : result.courses.some((c: { id: string }) => c.id === current)
+            ? [current]
+            : [];
+        S(initial);
+      })
+      .catch((error) => active && onError(error.message))
+      .finally(() => active && L(false));
+    return () => {
+      active = false;
+    };
+  }, [current]);
+  const save = async () => {
+    B(true);
+    try {
+      await request("/api/enrollment", { courseIds: selected }, lang);
+      await done();
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      B(false);
+    }
+  };
+  return (
+    <section className="assessment" aria-labelledby="course-enrollment-title">
+      <div className="assessment-intro">
+        <span className="sq mint">
+          <BookOpen />
+        </span>
+        <span className="overline">{t("خطوتك الأولى", "Your first step")}</span>
+        <h1 id="course-enrollment-title">
+          {editing
+            ? t("موادّي الدراسية", "My study courses")
+            : t("اختار المواد اللي هتدرسها", "Choose your courses")}
+        </h1>
+        <p>
+          {t(
+            "ابدأ بمادة واحدة أو أكتر. تقدر تغيّر اختيارك بعدين من موادّي.",
+            "Start with one or more courses. You can change this later in My courses.",
+          )}
+        </p>
+      </div>
+      <Box cls="assessment-card">
+        {loading ? (
+          <p role="status">{t("بنحمّل المواد…", "Loading courses…")}</p>
+        ) : courses.length ? (
+          <>
+            <div className="choice-grid">
+              {courses.map((course) => {
+                const checked = selected.includes(course.id);
+                return (
+                  <button
+                    key={course.id}
+                    type="button"
+                    aria-pressed={checked}
+                    className={
+                      checked ? "preference-choice chosen" : "preference-choice"
+                    }
+                    onClick={() =>
+                      S((old) =>
+                        checked
+                          ? old.filter((id) => id !== course.id)
+                          : [...old, course.id],
+                      )
+                    }
+                  >
+                    <span>
+                      <strong>{course.title[lang] || course.code}</strong>
+                      <small> {course.code}</small>
+                    </span>
+                    {checked && <Check size={18} />}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="actions">
+              <span>
+                {t(
+                  `${selected.length} مادة مختارة`,
+                  `${selected.length} selected`,
+                )}
+              </span>
+              <Button
+                primary
+                disabled={busy || selected.length === 0}
+                onClick={save}
+              >
+                {busy
+                  ? t("جارٍ الحفظ…", "Saving…")
+                  : editing
+                    ? t("احفظ موادّي", "Save my courses")
+                    : t("التالي: طريقة تعلّمي", "Next: how I learn")}
+                <ArrowRight size={17} />
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p>
+            {t(
+              "مفيش مواد متاحة حاليًا. اطلب من المدرّس إضافة مقرر.",
+              "No courses are available yet. Ask your instructor to add one.",
+            )}
+          </p>
+        )}
+      </Box>
+    </section>
+  );
+}
 export function AccountLogin({
   lang,
   t,

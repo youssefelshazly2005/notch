@@ -18,7 +18,7 @@ type Edge = {
 type Concept = {
   id: string;
   label: { ar: string; en: string };
-  identityCandidates?: {id:string;label:{ar:string;en:string}}[];
+  identityCandidates?: { id: string; label: { ar: string; en: string } }[];
   scope?: string;
 };
 type Proposal = {
@@ -51,15 +51,19 @@ export function BuildStudio({
   go,
   catalog,
   destination,
-  onActive, storageKey, onNotice,
+  onActive,
+  storageKey,
+  onNotice,
 }: {
   lang: Lang;
   t: Translate;
   onError: (message: string) => void;
   go: (view: string) => void;
   catalog: Catalog | null;
-  destination: {id:string} | null;
-  storageKey: string; onNotice: (value: string) => void; onActive: (active: boolean) => void;
+  destination: { id: string } | null;
+  storageKey: string;
+  onNotice: (value: string) => void;
+  onActive: (active: boolean) => void;
 }) {
   const [phase, setPhase] = useState<"pick" | "working" | "review" | "done">(
       "pick",
@@ -73,35 +77,60 @@ export function BuildStudio({
     [busy, setBusy] = useState(false),
     [treeVersion, setTreeVersion] = useState(0),
     [questionsBusy, setQuestionsBusy] = useState(false);
-  const [resolutions, resolve] = useState<Record<string,string>>({});
+  const [resolutions, resolve] = useState<Record<string, string>>({});
   const [target, select] = useState("");
   const [recheckCourses, setRecheckCourses] = useState<string[]>([]);
   const openBuildCourse = (id: string) => {
     select(id);
-    localStorage.setItem(storageKey,id);
+    localStorage.setItem(storageKey, id);
     setPhase("pick");
   };
   const [uploading, setUploading] = useState(false);
-  useEffect(() => { select(localStorage.getItem(storageKey) || ""); }, [storageKey]);
+  useEffect(() => {
+    select(localStorage.getItem(storageKey) || "");
+  }, [storageKey]);
   useEffect(() => {
     if (!destination) return;
     select(destination.id);
     setPhase("pick");
     localStorage.setItem(storageKey, destination.id);
   }, [destination, storageKey]);
-  const courseId = catalog?.courses.some(c => c.id === target) ? target : "";
-  const scopedRequest = (url: string, body?: unknown, locale: Lang = lang) => request(url, body, locale, courseId);
+  const courseId = catalog?.courses.some((c) => c.id === target)
+    ? target
+    : catalog?.courses.some((c) => c.id === catalog.current)
+      ? catalog.current
+      : "";
+  const scopedRequest = (url: string, body?: unknown, locale: Lang = lang) =>
+    request(url, body, locale, courseId);
   const catchUp = async () => {
     setBusy(true);
     onError("");
     try {
-      const result = await scopedRequest("/api/knowledge",{action:"catch-up-connections"});
+      const result = await scopedRequest("/api/knowledge", {
+        action: "catch-up-connections",
+      });
       setRecheckCourses(result.recheckCourses ?? []);
-      onNotice(result.recheckCourses?.length ? t("بدأت مراجعة العلاقات للمقررات المرتبطة.","Checks were queued for related courses.") : t("لا توجد فحوصات جديدة لهذا الإصدار.","There are no new checks for this release."));
-    } catch(e) {onError((e as Error).message);}
-    finally {setBusy(false);}
+      onNotice(
+        result.recheckCourses?.length
+          ? t(
+              "بدأت مراجعة العلاقات للمقررات المرتبطة.",
+              "Checks were queued for related courses.",
+            )
+          : t(
+              "لا توجد فحوصات جديدة لهذا الإصدار.",
+              "There are no new checks for this release.",
+            ),
+      );
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
-  useEffect(() => { onActive(uploading || questionsBusy); return () => onActive(false); }, [uploading, questionsBusy, onActive]);  // The question run keeps one fixed place among the children so its progress survives
+  useEffect(() => {
+    onActive(uploading || questionsBusy);
+    return () => onActive(false);
+  }, [uploading, questionsBusy, onActive]); // The question run keeps one fixed place among the children so its progress survives
   // every change of the screen around it.
   const frame = (before: ReactNode, after: ReactNode, show: boolean) => (
     <>
@@ -122,18 +151,48 @@ export function BuildStudio({
   );
   const reviewJob = async (job: BuildJob) => {
     const knowledge = await scopedRequest("/api/knowledge");
-    const docs = new Map(job.documents.flatMap(d => d.proposalId ? [[d.proposalId, d.title] as const] : []));
-    const found: Proposal[] = recoverableBuildProposals(knowledge.proposals as {id:string; data:{status:string;kind?:string;graph:Proposal["graph"]}}[], new Set(docs.keys()))
-      .map(p => ({ id:p.id, title:docs.get(p.id) ?? t("نتيجة محفوظة تنتظر النشر", "Saved result awaiting publication"), graph:p.data.graph }));
-    if (!found.length) throw new Error(t("تمت مراجعة النتائج بالفعل.", "These results have already been reviewed."));
+    const docs = new Map(
+      job.documents.flatMap((d) =>
+        d.proposalId ? [[d.proposalId, d.title] as const] : [],
+      ),
+    );
+    const found: Proposal[] = recoverableBuildProposals(
+      knowledge.proposals as {
+        id: string;
+        data: { status: string; kind?: string; graph: Proposal["graph"] };
+      }[],
+      new Set(docs.keys()),
+    ).map((p) => ({
+      id: p.id,
+      title:
+        docs.get(p.id) ??
+        t("نتيجة محفوظة تنتظر النشر", "Saved result awaiting publication"),
+      graph: p.data.graph,
+    }));
+    if (!found.length)
+      throw new Error(
+        t(
+          "تمت مراجعة النتائج بالفعل.",
+          "These results have already been reviewed.",
+        ),
+      );
     resolve({});
     setProposals(found);
     setFailed([]);
     setPublished(knowledge.releases?.[0]?.data?.graph?.edges ?? []);
-    setDecisions(Object.fromEntries(found.flatMap(p => p.graph.edges.map(e => [edgeKey(p.id,e), {keep:true,type:e.type}]))));
+    setDecisions(
+      Object.fromEntries(
+        found.flatMap((p) =>
+          p.graph.edges.map((e) => [
+            edgeKey(p.id, e),
+            { keep: true, type: e.type },
+          ]),
+        ),
+      ),
+    );
     setPhase("review");
     onError("");
-  };  // What will actually be published: the kept lines, minus any that would close a loop
+  }; // What will actually be published: the kept lines, minus any that would close a loop
   // with the lines already published or kept from an earlier lecture.
   const lines = new Map<string, Set<string>>();
   const link = (from: string, to: string) =>
@@ -147,8 +206,8 @@ export function BuildStudio({
       const d = decisions[edgeKey(p.id, e)];
       if (!d?.keep) continue;
       if (d.type === "prerequisite") {
-        const from = resolutions[p.id+e.from] || e.from;
-        const to = resolutions[p.id+e.to] || e.to;
+        const from = resolutions[p.id + e.from] || e.from;
+        const to = resolutions[p.id + e.to] || e.to;
         if (closesLoop(lines, from, to)) {
           conflicts.add(edgeKey(p.id, e));
           continue;
@@ -176,7 +235,12 @@ export function BuildStudio({
 
   const approve = async () => {
     if (conflicts.size) {
-      onError(t("عدّل العلاقات المحددة أدناه أو أزلها لإكمال النشر.", "Change or uncheck the highlighted relationships below to publish."));
+      onError(
+        t(
+          "عدّل العلاقات المحددة أدناه أو أزلها لإكمال النشر.",
+          "Change or uncheck the highlighted relationships below to publish.",
+        ),
+      );
       return;
     }
     setBusy(true);
@@ -193,12 +257,22 @@ export function BuildStudio({
               to: e.to,
               type: e.type,
             })),
-            resolutions: Object.fromEntries(p.graph.concepts.flatMap(c => resolutions[p.id+c.id] ? [[c.id,resolutions[p.id+c.id]]] : [])),
+            resolutions: Object.fromEntries(
+              p.graph.concepts.flatMap((c) =>
+                resolutions[p.id + c.id]
+                  ? [[c.id, resolutions[p.id + c.id]]]
+                  : [],
+              ),
+            ),
             rejectConcepts: [],
           },
           lang,
         );
-      const release = await scopedRequest("/api/knowledge", { action: "publish" }, lang);
+      const release = await scopedRequest(
+        "/api/knowledge",
+        { action: "publish" },
+        lang,
+      );
       setRecheckCourses(release.recheckCourses ?? []);
       setTreeVersion((n) => n + 1);
       setPhase("done");
@@ -226,19 +300,38 @@ export function BuildStudio({
           <button
             className="textbtn"
             onClick={() => {
-
-
               setPhase("pick");
             }}
           >
             {t("ارفع محاضرات أخرى", "Upload more lectures")}
           </button>
         </div>
-        {!!recheckCourses.length && <div className="notice" role="status">
-          {t("بدأ فحص العلاقات تلقائيًا في المقررات التالية. افتح سجل المقرر لمراجعة الاقتراحات.", "Automatic cross-course checks were queued. Open a course to review suggestions in its build history.")}
-          <div className="row">{catalog?.courses.filter(c => recheckCourses.includes(c.id)).map(c => <Button key={c.id} onClick={() => openBuildCourse(c.id)}>{c.title[lang]}</Button>)}</div>
-        </div>}
-        <HierarchicalKnowledgeMap key={treeVersion} lang={lang} t={t} onError={onError} go={go} courseId={courseId} onRecheck={openBuildCourse} />
+        {!!recheckCourses.length && (
+          <div className="notice" role="status">
+            {t(
+              "بدأ فحص العلاقات تلقائيًا في المقررات التالية. افتح سجل المقرر لمراجعة الاقتراحات.",
+              "Automatic cross-course checks were queued. Open a course to review suggestions in its build history.",
+            )}
+            <div className="row">
+              {catalog?.courses
+                .filter((c) => recheckCourses.includes(c.id))
+                .map((c) => (
+                  <Button key={c.id} onClick={() => openBuildCourse(c.id)}>
+                    {c.title[lang]}
+                  </Button>
+                ))}
+            </div>
+          </div>
+        )}
+        <HierarchicalKnowledgeMap
+          key={treeVersion}
+          lang={lang}
+          t={t}
+          onError={onError}
+          go={go}
+          courseId={courseId}
+          onRecheck={openBuildCourse}
+        />
       </>,
       true,
     );
@@ -259,7 +352,14 @@ export function BuildStudio({
             {failed.join(" · ")}
           </div>
         )}
-        {!!conflicts.size && <div className="error" role="alert">{t(`هناك ${conflicts.size} علاقة تصنع حلقة. العلاقات محددة باللون الأحمر أدناه؛ غيّر نوعها أو أزلها.`, `${conflicts.size} relationship(s) create a prerequisite cycle. They are highlighted below; change their type or uncheck them.`)}</div>}
+        {!!conflicts.size && (
+          <div className="error" role="alert">
+            {t(
+              `هناك ${conflicts.size} علاقة تصنع حلقة. العلاقات محددة باللون الأحمر أدناه؛ غيّر نوعها أو أزلها.`,
+              `${conflicts.size} relationship(s) create a prerequisite cycle. They are highlighted below; change their type or uncheck them.`,
+            )}
+          </div>
+        )}
         <Box>
           <p>
             {t(
@@ -273,89 +373,139 @@ export function BuildStudio({
             lang={lang}
           />
         </Box>
-        {proposals.map((p) => (
-          <Box key={p.id}>
-            <h2>{p.title}</h2>
-            <p>
-              {t(
-                `${p.graph.concepts.length} مفهومًا، ${p.graph.edges.length} علاقة مقترحة`,
-                `${p.graph.concepts.length} concepts, ${p.graph.edges.length} proposed relationships`,
-              )}
-            </p>
-            {p.graph.concepts.filter(c=>c.identityCandidates?.length).map(c=><label key={c.id}>{c.label[lang]} · {t("تحقق من هوية المفهوم","Review concept identity")}
-              <select value={resolutions[p.id+c.id] || ""} onChange={e=>resolve({...resolutions,[p.id+c.id]:e.target.value})}>
-                <option value="">{t("مفهوم مستقل","Keep distinct")}</option>
-                {c.identityCandidates?.map(k=><option key={k.id} value={k.id}>{k.label[lang]} · {k.label[lang==="ar"?"en":"ar"]}</option>)}
-              </select></label>)}
-            {p.graph.edges.map((e) => {
-              const key = edgeKey(p.id, e);
-              const d = decisions[key] ?? { keep: true, type: e.type };
-              return (
-                <div
-                  key={key}
-                  className="row"
-                  style={{ alignItems: "flex-start", gap: 12, ...(conflicts.has(key) ? {border: "2px solid #b42318", background: "#fff1f0", padding: 12} : {}) }}
-                >
-                  <label className="checklabel">
-                    <input
-                      type="checkbox"
-                      checked={d.keep}
+        <details>
+          <summary>
+            {t(
+              "تعديل المفاهيم والعلاقات واحدًا واحدًا (اختياري)",
+              "Edit individual concepts and connections (optional)",
+            )}
+          </summary>
+          {proposals.map((p) => (
+            <Box key={p.id}>
+              <h2>{p.title}</h2>
+              <p>
+                {t(
+                  `${p.graph.concepts.length} مفهومًا، ${p.graph.edges.length} علاقة مقترحة`,
+                  `${p.graph.concepts.length} concepts, ${p.graph.edges.length} proposed relationships`,
+                )}
+              </p>
+              {p.graph.concepts
+                .filter((c) => c.identityCandidates?.length)
+                .map((c) => (
+                  <label key={c.id}>
+                    {c.label[lang]} ·{" "}
+                    {t("تحقق من هوية المفهوم", "Review concept identity")}
+                    <select
+                      value={resolutions[p.id + c.id] || ""}
+                      onChange={(e) =>
+                        resolve({
+                          ...resolutions,
+                          [p.id + c.id]: e.target.value,
+                        })
+                      }
+                    >
+                      <option value="">
+                        {t("مفهوم مستقل", "Keep distinct")}
+                      </option>
+                      {c.identityCandidates?.map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {k.label[lang]} ·{" "}
+                          {k.label[lang === "ar" ? "en" : "ar"]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              {p.graph.edges.map((e) => {
+                const key = edgeKey(p.id, e);
+                const d = decisions[key] ?? { keep: true, type: e.type };
+                return (
+                  <div
+                    key={key}
+                    className="row"
+                    style={{
+                      alignItems: "flex-start",
+                      gap: 12,
+                      ...(conflicts.has(key)
+                        ? {
+                            border: "2px solid #b42318",
+                            background: "#fff1f0",
+                            padding: 12,
+                          }
+                        : {}),
+                    }}
+                  >
+                    <label className="checklabel">
+                      <input
+                        type="checkbox"
+                        checked={d.keep}
+                        onChange={(x) =>
+                          setDecisions({
+                            ...decisions,
+                            [key]: { ...d, keep: x.target.checked },
+                          })
+                        }
+                      />{" "}
+                      <span>
+                        <strong>
+                          {name(e.from)} → {name(e.to)}
+                        </strong>
+                        <br />
+                        <small>
+                          {e.reason?.[lang]}
+                          {conflicts.has(key)
+                            ? " · " +
+                              t(
+                                "لن تُنشر: تصنع حلقة مع علاقة أخرى.",
+                                "Creates a prerequisite cycle: change the type or uncheck this relationship.",
+                              )
+                            : ""}
+                        </small>
+                      </span>
+                    </label>
+                    <select
+                      aria-label={t("نوع العلاقة", "Relationship type")}
+                      value={d.type}
+                      disabled={!d.keep}
                       onChange={(x) =>
                         setDecisions({
                           ...decisions,
-                          [key]: { ...d, keep: x.target.checked },
+                          [key]: { ...d, type: x.target.value },
                         })
                       }
-                    />{" "}
-                    <span>
-                      <strong>
-                        {name(e.from)} → {name(e.to)}
-                      </strong>
-                      <br />
-                      <small>
-                        {e.reason?.[lang]}
-                        {conflicts.has(key)
-                          ? " · " +
-                            t(
-                              "لن تُنشر: تصنع حلقة مع علاقة أخرى.",
-                              "Creates a prerequisite cycle: change the type or uncheck this relationship.",
-                            )
-                          : ""}
-                      </small>
-                    </span>
-                  </label>
-                  <select
-                    aria-label={t("نوع العلاقة", "Relationship type")}
-                    value={d.type}
-                    disabled={!d.keep}
-                    onChange={(x) =>
-                      setDecisions({
-                        ...decisions,
-                        [key]: { ...d, type: x.target.value },
-                      })
-                    }
-                  >
-                    <option value="prerequisite">
-                      {t("متطلب سابق", "Prerequisite")}
-                    </option>
-                    {([["related","مرتبط بـ","Related to"],["is_a","نوع من","Is a"],["part_of","جزء من","Part of"],["used_in","يستخدم في","Used in"],["solves","يحلّ","Solves"]]).map(([v,ar,en]) => <option key={v} value={v}>{t(ar,en)}</option>)}
-                    <option value="optional_bridge">
-                      {t("خلفية اختيارية", "Optional background")}
-                    </option>
-                  </select>
-                </div>
-              );
-            })}
-            {!p.graph.edges.length && (
-              <small>
-                {t(
-                  "لم يجد النموذج علاقات لهذه المحاضرة؛ يمكنك رسمها بنفسك بعد النشر.",
-                  "The model found no relationships for this lecture; you can draw them yourself after publishing.",
-                )}
-              </small>
-            )}
-          </Box>
-        ))}
+                    >
+                      <option value="prerequisite">
+                        {t("متطلب سابق", "Prerequisite")}
+                      </option>
+                      {[
+                        ["related", "مرتبط بـ", "Related to"],
+                        ["is_a", "نوع من", "Is a"],
+                        ["part_of", "جزء من", "Part of"],
+                        ["used_in", "يستخدم في", "Used in"],
+                        ["solves", "يحلّ", "Solves"],
+                      ].map(([v, ar, en]) => (
+                        <option key={v} value={v}>
+                          {t(ar, en)}
+                        </option>
+                      ))}
+                      <option value="optional_bridge">
+                        {t("خلفية اختيارية", "Optional background")}
+                      </option>
+                    </select>
+                  </div>
+                );
+              })}
+              {!p.graph.edges.length && (
+                <small>
+                  {t(
+                    "لم يجد النموذج علاقات لهذه المحاضرة؛ يمكنك رسمها بنفسك بعد النشر.",
+                    "The model found no relationships for this lecture; you can draw them yourself after publishing.",
+                  )}
+                </small>
+              )}
+            </Box>
+          ))}
+        </details>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <Button primary disabled={busy} onClick={() => void approve()}>
             {busy
@@ -369,22 +519,78 @@ export function BuildStudio({
       </>,
       false,
     );
-  return frame(<h1>{t("بناء نموذج المعرفة", "Build the knowledge model")}</h1>, <>
-    <Box><label>{t("المقرر المستهدف", "Target course")}
-      <select value={courseId} disabled={uploading || questionsBusy} onChange={e => { select(e.target.value); localStorage.setItem(storageKey,e.target.value); onNotice(""); }}>
-        <option value="">{t("اختر مقررًا", "Select course")}</option>
-        {catalog?.courses.map(c => <option key={c.id} value={c.id}>{c.code} · {c.title[lang]}</option>)}
-      </select></label>
-      <Button disabled={uploading || questionsBusy} onClick={() => go("structure")}>
-        {t("إضافة مقرر", "Add a course")}
-      </Button>
-    </Box>
-    {courseId && <>
-      <Button disabled={busy || uploading} onClick={()=>void catchUp()}>{t("ربط الملفات المنشورة سابقًا", "Connect existing published files")}</Button>
-      <div className="row">{catalog?.courses.filter(c=>recheckCourses.includes(c.id)).map(c=><Button key={c.id} onClick={()=>openBuildCourse(c.id)}>{c.title[lang]}</Button>)}</div>
-      <KnowledgeBuildBatch key={courseId} courseId={courseId} lang={lang} t={t} onBusy={setUploading} onNotice={onNotice} onReview={reviewJob}/>
-    </>}
-  </>, Boolean(courseId));
+  return frame(
+    <>
+      <h1>{t("ارفع محاضرتك ومرجعك", "Upload your lecture and reference")}</h1>
+      <p>
+        {t(
+          "بعد الرفع، نستخرج المفاهيم والمتطلبات ونفحص الروابط تلقائيًا. راجع النتيجة قبل نشرها للطلاب.",
+          "After upload, concepts, prerequisites and connections are built automatically. Review the result before students see it.",
+        )}
+      </p>
+    </>,
+    <>
+      <Box>
+        <label>
+          {t("المقرر المستهدف", "Target course")}
+          <select
+            value={courseId}
+            disabled={uploading || questionsBusy}
+            onChange={(e) => {
+              select(e.target.value);
+              localStorage.setItem(storageKey, e.target.value);
+              onNotice("");
+            }}
+          >
+            <option value="">{t("اختر مقررًا", "Select course")}</option>
+            {catalog?.courses.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.code} · {c.title[lang]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button
+          disabled={uploading || questionsBusy}
+          onClick={() => go("structure")}
+        >
+          {t("إضافة مقرر", "Add a course")}
+        </Button>
+      </Box>
+      {courseId && (
+        <>
+          <details>
+            <summary>{t("أدوات متقدمة", "Advanced tools")}</summary>
+            <Button disabled={busy || uploading} onClick={() => void catchUp()}>
+              {t(
+                "أعد فحص الملفات المنشورة",
+                "Recheck existing published files",
+              )}
+            </Button>
+          </details>
+          <div className="row">
+            {catalog?.courses
+              .filter((c) => recheckCourses.includes(c.id))
+              .map((c) => (
+                <Button key={c.id} onClick={() => openBuildCourse(c.id)}>
+                  {c.title[lang]}
+                </Button>
+              ))}
+          </div>
+          <KnowledgeBuildBatch
+            key={courseId}
+            courseId={courseId}
+            lang={lang}
+            t={t}
+            onBusy={setUploading}
+            onNotice={onNotice}
+            onReview={reviewJob}
+          />
+        </>
+      )}
+    </>,
+    Boolean(courseId),
+  );
 }
 type Draft = {
   id: string;
@@ -444,7 +650,8 @@ function QuestionRun({
     setPhase(next);
     onBusy(next === "working" || next === "review");
   };
-  const scopedRequest = (url: string, body?: any, locale: Lang = lang) => request(url, body, locale, courseId);
+  const scopedRequest = (url: string, body?: any, locale: Lang = lang) =>
+    request(url, body, locale, courseId);
   const load = async () => {
     const k = await scopedRequest("/api/knowledge", undefined, lang);
     const pending: Draft[] = (k.proposals ?? [])

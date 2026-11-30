@@ -1729,6 +1729,28 @@ dialog .railfoot {
 .railnav {
   padding: 10px 15px;
 }
+.railnav .nav-more {
+  margin: 12px 0 4px;
+  border-top: 1px solid rgba(214, 207, 242, 0.24);
+  padding-top: 10px;
+}
+.railnav .nav-more summary {
+  cursor: pointer;
+  color: #d6cff2;
+  font-weight: 700;
+  padding: 9px 14px;
+}
+.railnav .nav-more button {
+  width: 100%;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 8px;
+  text-align: start;
+  font-weight: 600;
+  font-size: 14px;
+}
 .railfoot {
   padding-inline: 16px;
 }

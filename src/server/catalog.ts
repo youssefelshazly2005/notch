@@ -105,6 +105,18 @@ export async function catalog(ctx: AuthContext) {
       )
     ).rows.map((r) => r.course_id),
   );
+  if (process.env.ACCOUNT_LOGIN === "1" && ctx.role === "student") {
+    const selected = (
+      await conn.query<{ data: { courses?: string[] } }>(
+        "SELECT data FROM records WHERE tenant_id=$1 AND owner_id=$2 AND course_id IS NULL AND id=$3 AND kind='student_course_selection'",
+        [ctx.tenantId, ctx.userId, `student_course_selection:${ctx.userId}`],
+      )
+    ).rows[0];
+    if (selected) {
+      const chosen = new Set(selected.data.courses ?? []);
+      for (const id of mine) if (!chosen.has(id)) mine.delete(id);
+    }
+  }
   const majors = rows
     .filter((r) => r.kind === "major")
     .map((r) => ({ id: r.id, name: r.data.name, facultyId: r.data.facultyId }));
@@ -257,7 +269,8 @@ export async function catalogAction(ctx: AuthContext, raw: unknown) {
       const listed = (await catalog(ctx)).courses.find(
         (c) => c.id === a.courseId,
       );
-      if (listed?.locked) throw new AppError(403, "COURSE_LOCKED");
+      if (!listed) throw new AppError(403, "COURSE_FORBIDDEN");
+      if (listed.locked) throw new AppError(403, "COURSE_LOCKED");
     }
     return { courseId: a.courseId };
   }

@@ -36,7 +36,12 @@ import {
   X,
 } from "lucide-react";
 import { FieldArt } from "./FieldArt";
-import { AccountLogin, LearningAssessment, PersonalSettings } from "./accounts";
+import {
+  AccountLogin,
+  CourseEnrollment,
+  LearningAssessment,
+  PersonalSettings,
+} from "./accounts";
 import { PortalHub, AccessManager } from "./PortalHub";
 import { AdaptiveLibrary } from "./AdaptiveLibrary";
 import {
@@ -169,23 +174,29 @@ const STUDENT_NAV = [
   ["assignments", "التكليفات", "Assignments", ClipboardList],
   ["career", "الخطة المهنية", "Career plan", Compass],
 ] as const;
+const STUDENT_ACCOUNT_NAV = [
+  ["home", "الرئيسية", "Home", House],
+  ["courses", "موادّي ومحاضراتي", "My courses & lessons", BookOpen],
+  ["map", "خريطة المفاهيم", "Concept map", Network],
+  ["practice", "تدرّب", "Practice", Target],
+  ["portal", "أنشطة المادة", "Course activities", CalendarDays],
+] as const;
+const STUDENT_MORE_NAV = STUDENT_NAV.filter(
+  ([id]) => !["home", "courses", "map", "practice"].includes(id),
+);
 const INSTRUCTOR_NAV = [
-  ["build", "ابنِ الشجرة", "Build the tree", Sparkles],
-  ["materials", "١ · رفع المواد", "1 · Upload materials", Upload],
-  [
-    "knowledge",
-    "٢ · المفاهيم والمتطلبات",
-    "2 · Concepts & prerequisites",
-    GitBranch,
-  ],
-  ["bank", "٣ · بنك الأسئلة", "3 · Question bank", NotebookPen],
-  ["launch", "٤ · الإطلاق", "4 · Launch", ShieldCheck],
-  ["teaching", "متابعة الفصل", "Class dashboard", Users],
+  ["build", "محتوى المادة", "Course content", Upload],
+  ["teaching", "الطلاب", "Students", Users],
+  ["map", "شجرة المعرفة", "Knowledge tree", Network],
+  ["portal", "أنشطة المادة", "Course activities", CalendarDays],
+] as const;
+const INSTRUCTOR_MORE_NAV = [
+  ["bank", "بنك الأسئلة", "Question bank", NotebookPen],
+  ["launch", "الإطلاق", "Launch", ShieldCheck],
   ["interventions", "المحاضرة القادمة", "Teaching interventions", Lightbulb],
   ["report", "تقرير المقرر", "Course report", ClipboardList],
   ["assignments", "التكليفات", "Assignments", FileText],
   ["qms", "الجودة التعليمية", "Educational quality", Activity],
-  ["map", "شجرة المعرفة", "Knowledge tree", Network],
   ["structure", "الهيكل الأكاديمي", "Academic structure", Landmark],
 ] as const;
 const ADVISOR_NAV = [
@@ -418,11 +429,22 @@ export function Workspace({
       ? INSTRUCTOR_NAV
       : user?.role === "advisor"
         ? ADVISOR_NAV
-        : STUDENT_NAV;
+        : accountLogin
+          ? STUDENT_ACCOUNT_NAV
+          : STUDENT_NAV;
   const nav: readonly (readonly [string, string, string, any])[] = accountLogin
     ? [
         ...baseNav,
-        ["portal", "أنشطة المقرر", "Course workspace", CalendarDays],
+        ...(user?.role === "advisor"
+          ? [
+              [
+                "portal",
+                "أنشطة المقرر",
+                "Course workspace",
+                CalendarDays,
+              ] as const,
+            ]
+          : []),
         ...(user?.role === "advisor"
           ? ([
               ["map", "شجرة الجامعة", "University tree", Network],
@@ -436,6 +458,19 @@ export function Workspace({
           : []),
       ]
     : baseNav;
+  const moreNav: readonly (readonly [string, string, string, any])[] =
+    accountLogin && user?.role === "student"
+      ? STUDENT_MORE_NAV
+      : accountLogin && user?.role === "instructor"
+        ? INSTRUCTOR_MORE_NAV
+        : [];
+  const studentSettingUp =
+    accountLogin &&
+    user?.role === "student" &&
+    data &&
+    (!data.learnerProfile?.coursesSelected ||
+      !data.learnerProfile?.onboarded ||
+      data.consent === null);
   const roleName = (r: string) =>
     r === "student"
       ? t("الطالب", "Student")
@@ -452,25 +487,42 @@ export function Workspace({
         aria-label={t("التنقل الرئيسي", "Main navigation")}
       >
         <span className="navlabel">{t("مساحة العمل", "Workspace")}</span>
-        {nav.map(([id, a, b, Icon], i) => (
-          <div
-            key={id}
-            className={
-              user?.role === "instructor" && i === 4
-                ? "navgroup sectionbreak"
-                : "navitem"
-            }
-          >
-            <button
-              className={view === id ? "active" : ""}
-              onClick={() => go(id)}
-              aria-current={view === id ? "page" : undefined}
+        {!studentSettingUp &&
+          nav.map(([id, a, b, Icon], i) => (
+            <div
+              key={id}
+              className={
+                user?.role === "instructor" && i === 4
+                  ? "navgroup sectionbreak"
+                  : "navitem"
+              }
             >
-              <Icon size={18} />
-              {t(a, b)}
-            </button>
-          </div>
-        ))}
+              <button
+                className={view === id ? "active" : ""}
+                onClick={() => go(id)}
+                aria-current={view === id ? "page" : undefined}
+              >
+                <Icon size={18} />
+                {t(a, b)}
+              </button>
+            </div>
+          ))}
+        {!studentSettingUp && !!moreNav.length && (
+          <details className="nav-more">
+            <summary>{t("المزيد", "More")}</summary>
+            {moreNav.map(([id, a, b, Icon]) => (
+              <button
+                key={id}
+                className={view === id ? "active" : ""}
+                onClick={() => go(id)}
+                aria-current={view === id ? "page" : undefined}
+              >
+                <Icon size={18} />
+                {t(a, b)}
+              </button>
+            ))}
+          </details>
+        )}
       </nav>
       <div className="railfoot">
         <span className="avatar">{tr(user?.name).slice(0, 1) || "س"}</span>
@@ -678,17 +730,20 @@ export function Workspace({
               `${t("مساحة", "Workspace")} ${roleName(user.role)}`}
             <span className="slash">/</span>
             <strong>
-              {nav.find((n) => n[0] === view)?.[lang === "ar" ? 1 : 2] ||
-                t("جلسة التعلّم", "Learning session")}
+              {[...nav, ...moreNav].find((n) => n[0] === view)?.[
+                lang === "ar" ? 1 : 2
+              ] || t("جلسة التعلّم", "Learning session")}
             </strong>
           </div>
           <div className="toolbar">
-            <CourseSwitcher
-              catalog={catalog}
-              lang={lang}
-              t={t}
-              disabled={buildActive}
-            />
+            {!studentSettingUp && (
+              <CourseSwitcher
+                catalog={catalog}
+                lang={lang}
+                t={t}
+                disabled={buildActive}
+              />
+            )}
             <button onClick={switchLanguage}>
               <Languages size={17} />
               {lang === "ar" ? "English" : "العربية"}
@@ -740,6 +795,16 @@ export function Workspace({
                 {t("إعادة المحاولة", "Retry")}
               </Button>
             </Box>
+          ) : accountLogin &&
+            user?.role === "student" &&
+            !data.learnerProfile?.coursesSelected ? (
+            <CourseEnrollment
+              lang={lang}
+              t={t}
+              current={catalog?.current}
+              onError={E}
+              done={() => window.location.reload()}
+            />
           ) : data.emptyWorkspace ? (
             <>
               <Box>
@@ -767,14 +832,26 @@ export function Workspace({
                 }}
               />
             </>
-          ) : user?.role === "student" && data.consent === null ? (
-            <ConsentGate lang={lang} t={t} onError={E} done={() => refresh()} />
           ) : accountLogin &&
             user?.role === "student" &&
             !data.learnerProfile?.onboarded ? (
             <LearningAssessment lang={lang} t={t} onError={E} done={refresh} />
+          ) : user?.role === "student" && data.consent === null ? (
+            <ConsentGate lang={lang} t={t} onError={E} done={() => refresh()} />
           ) : (
             <>
+              {view === "enrollment" &&
+                user.role === "student" &&
+                accountLogin && (
+                  <CourseEnrollment
+                    lang={lang}
+                    t={t}
+                    editing
+                    current={catalog?.current}
+                    onError={E}
+                    done={() => window.location.reload()}
+                  />
+                )}
               {view === "portal" && (
                 <PortalHub
                   lang={lang}
@@ -941,12 +1018,20 @@ export function Workspace({
               {view === "courses" &&
                 accountLogin &&
                 user.role === "student" && (
-                  <AdaptiveLibrary
-                    lang={lang}
-                    t={t}
-                    onError={E}
-                    courseId={catalog?.current}
-                  />
+                  <>
+                    <div className="sectionTop">
+                      <h1>{t("موادّي ومحاضراتي", "My courses & lessons")}</h1>
+                      <Button onClick={() => go("enrollment")}>
+                        {t("تعديل موادّي", "Edit my courses")}
+                      </Button>
+                    </div>
+                    <AdaptiveLibrary
+                      lang={lang}
+                      t={t}
+                      onError={E}
+                      courseId={catalog?.current}
+                    />
+                  </>
                 )}
               {view === "courses" &&
                 !(accountLogin && user.role === "student") && (
@@ -1374,7 +1459,9 @@ export function Workspace({
             data &&
             !tutorOpen &&
             (!accountLogin ||
-              (data.consent?.platform && data.learnerProfile?.onboarded)) && (
+              (data.consent?.platform &&
+                data.learnerProfile?.onboarded &&
+                data.learnerProfile?.coursesSelected)) && (
               <button
                 className="btn primary"
                 onClick={() => TO(true)}

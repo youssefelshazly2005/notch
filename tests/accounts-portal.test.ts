@@ -12,6 +12,7 @@ import {
 import {
   createSession,
   requireAuth,
+  authorizeCourse,
   SESSION_COOKIE,
   type AuthContext,
 } from "../src/server/auth";
@@ -26,6 +27,8 @@ import {
 import { portalAction, portalData } from "../src/server/portal";
 import { learningLibrary } from "../src/server/learning-content";
 import { learningAction } from "../src/server/learning";
+import { catalog } from "../src/server/catalog";
+import { enrollmentOptions, selectEnrollment } from "../src/server/enrollment";
 import { startAssessment, finishAssessment } from "../src/server/assessments";
 let student: AuthContext,
   other: AuthContext,
@@ -595,5 +598,61 @@ describe("coursework, privacy and access", () => {
         }),
       ),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+});
+describe("student course selection", () => {
+  it("saves a first choice, scopes access and respects advisor revocation", async () => {
+    const extra = `TEST${randomUUID().slice(0, 6)}`;
+    await db
+      .tenant(student.tenantId)
+      .query(
+        "INSERT INTO records(tenant_id,id,kind,course_id,data) VALUES($1,$2,'course',$2,$3::jsonb)",
+        [
+          student.tenantId,
+          extra,
+          JSON.stringify({
+            code: extra,
+            title: { ar: "مقرر إضافي", en: "Extra course" },
+          }),
+        ],
+      );
+    const available = await enrollmentOptions(student);
+    expect(available.courses.map((c) => c.id)).toContain("CET351");
+    expect(available.courses.map((c) => c.id)).toContain(extra);
+    expect(available.completed).toBe(false);
+    await expect(
+      selectEnrollment(instructor, { courseIds: [extra] }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      selectEnrollment(student, { courseIds: ["missing"] }),
+    ).rejects.toMatchObject({ code: "COURSE_FORBIDDEN" });
+    await selectEnrollment(student, { courseIds: [extra] });
+    expect((await enrollmentOptions(student)).selectedCourseIds).toEqual([
+      extra,
+    ]);
+    expect((await catalog(student)).courses.map((c) => c.id)).toEqual([extra]);
+    await expect(authorizeCourse(student, "CET351")).rejects.toMatchObject({
+      code: "COURSE_FORBIDDEN",
+    });
+    const token = await createSession(
+      student.tenantId,
+      student.userId,
+      "password",
+    );
+    const active = await requireAuth(
+      new Request("https://test.notch/", {
+        headers: { cookie: `${SESSION_COOKIE}=${token}` },
+      }),
+    );
+    expect(active.courseId).toBe(extra);
+    await db
+      .tenant(student.tenantId)
+      .query(
+        "UPDATE course_access SET active=false WHERE tenant_id=$1 AND user_id=$2 AND course_id=$3",
+        [student.tenantId, student.userId, extra],
+      );
+    await expect(
+      selectEnrollment(student, { courseIds: [extra] }),
+    ).rejects.toMatchObject({ code: "COURSE_FORBIDDEN" });
   });
 });

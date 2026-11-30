@@ -58,10 +58,18 @@ export async function learnerProfile(
       [ctx.tenantId, ctx.userId],
     )
   ).rows[0];
+  const selected = (
+    await sql.query<{ data: { courses?: string[] } }>(
+      "SELECT data FROM records WHERE tenant_id=$1 AND course_id IS NULL AND owner_id=$2 AND id=$3 AND kind='student_course_selection'",
+      [ctx.tenantId, ctx.userId, `student_course_selection:${ctx.userId}`],
+    )
+  ).rows[0];
   return {
     preferences: p?.preferences ?? {},
     version: p?.version ?? 1,
     onboarded: !!p?.onboarded_at,
+    coursesSelected: Boolean(selected),
+    selectedCourseIds: selected?.data.courses ?? [],
   };
 }
 export async function saveLearnerProfile(ctx: AuthContext, raw: unknown) {

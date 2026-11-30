@@ -29,10 +29,15 @@ Re-running it preserves changed credentials and learning records.
 
 ## Student journey
 
-After the existing privacy choice, first login asks five questions: learning goal,
-preferred explanation form, rhythm, help approach and language. Choices remain
-editable. They are preferences, not scientific classifications of learning style,
-and do not award mastery.
+The student's first screen now asks which university courses to study. Machine
+Learning is offered as the starting choice for the existing account, and the
+student may add other courses. The choice is stored privately and limits the
+courses shown and opened for that student; it does not delete earlier course
+progress or override an advisor's revoked access. The student can change the
+selection later from My courses. Next come five short learning-preference
+questions: goal, explanation form, rhythm, help approach and language. Platform
+consent is collected before tutoring or practice. These choices remain editable,
+are not scientific classifications of learning style, and do not award mastery.
 Account-mode tutoring and practice also enforce platform consent and completed
 setup on the server, so direct requests cannot bypass the first-login journey.
 
@@ -59,7 +64,7 @@ separate, authorized review behavior.
 
 | Workflow                                              | Persistence and behavior                                                                                                                                                                                |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Upload, extraction, tree review, external concepts    | Existing knowledge builder; existing files and results remain available                                                                                                                                 |
+| Upload, extraction, tree review, external concepts    | Instructor uploads PDFs from Course content; extraction and relationship checks start automatically, with one review before publication. Existing files and results remain available                    |
 | Question generation, review and approval              | Existing evidence-grounded bank and review editor                                                                                                                                                       |
 | Assignments and announcements                         | Draft, scheduled, published, closed, archived; edits and draft duplication                                                                                                                              |
 | Assessments                                           | Instructor selects approved bank items; private resumable deliveries; answers enter the existing mastery engine; objective items score on the server; open/critique responses require instructor review |
@@ -72,8 +77,8 @@ separate, authorized review behavior.
 | Account administration                                | Advisor creates accounts and grants/revokes course access and instructor review/publication permissions; new non-advisor accounts initially have no course grants                                       |
 
 The production roster uses real login accounts; historical synthetic test students
-are preserved but excluded from the new account-mode roster. An unassigned account
-has a clear waiting screen and can manage its own account/preferences.
+are preserved but excluded from the new account-mode roster. Students can choose
+available courses themselves. An advisor-revoked course stays unavailable.
 
 ## Reset contract
 
