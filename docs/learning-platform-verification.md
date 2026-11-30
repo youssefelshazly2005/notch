@@ -55,5 +55,9 @@ public domain `notch-personal.vercel.app`.
 The final authorization refinement also requires platform consent and completed
 student setup inside the server's tutor/practice authorization boundary, including
 direct API calls. An automated regression check covers the setup requirement.
+The refinement was also confirmed on the public domain: an unconfigured student
+tutor request returned **409 / ONBOARDING_REQUIRED** without choosing preferences
+or recording a practice attempt. Instructor browser verification displayed the
+existing seven-course selector and the university tree's three majors.
 
 The remaining product limitations are listed in [learning-platform.md](learning-platform.md).

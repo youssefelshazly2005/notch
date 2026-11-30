@@ -536,6 +536,7 @@ export function Workspace({
             t={t}
             done={async () => {
               const r = await request("/api/auth/me", undefined, lang);
+              await refresh();
               U(r.user);
               go(
                 r.user.role === "instructor"
@@ -544,7 +545,6 @@ export function Workspace({
                     ? "advising"
                     : "home",
               );
-              await refresh();
             }}
           />
         ) : (
