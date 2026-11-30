@@ -99,6 +99,25 @@ for (const lang of ["ar", "en"] as const)
     ).toBeVisible();
     await mkdir("test-results/km", { recursive: true });
     await page.screenshot({ path: "test-results/km/review-" + lang + ".png" });
+    // Save the approval, then simulate the publish failure reported by users.
+    // Reopening must use the saved proposal, with no upload or model call.
+    let failPublish = true;
+    await page.route("**/api/knowledge", async route => {
+      if (route.request().method() === "POST" && route.request().postDataJSON()?.action === "publish" && failPublish) {
+        failPublish = false;
+        await route.fulfill({status:409, contentType:"application/json", body:JSON.stringify({error:"cycle", message:"Simulated publication failure"})});
+      } else await route.continue();
+    });
+    const publishButton = () => page.getByRole("button", {name: lang === "ar" ? "اعتمد وانشر الشجرة" : "Approve and publish the tree"});
+    await publishButton().click();
+    await expect.poll(() => failPublish).toBe(false);
+    await expect(publishButton()).toBeEnabled();
+    await page.getByRole("button", {name:lang === "ar" ? "ارجع دون نشر" : "Go back without publishing"}).click();
+    await page.reload();
+    await open();
+    await review.click();
+    await expect(publishButton()).toBeVisible();
+    await page.screenshot({path:"test-results/km/recovered-review-"+lang+".png"});
     await page
       .getByRole("button", {
         name:

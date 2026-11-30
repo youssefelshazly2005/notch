@@ -101,13 +101,18 @@ export function StudentHome({
           <h1>{t("أهلًا بك", "Welcome")}</h1>
         </div>
         <Box>
-          <h2>{t("المقرر لم يُجهَّز بعد", "The course is not ready yet")}</h2>
+          <h2>{t("التدريب لسه بيتجهّز", "Practice is being prepared")}</h2>
           <p>
             {t(
-              "لم ينشر مدرّسك مفاهيم وأسئلة بعد. ستظهر هنا خطوتك التالية فور نشرها.",
-              "Your instructor has not published concepts and questions yet. Your next step will appear here as soon as they are.",
+              "تقدر تستكشف محاضراتك والمفاهيم المنشورة دلوقتي. أسئلة التدريب هتظهر هنا لما المدرّس يعتمدها.",
+              "You can explore your lessons and published concepts now. Practice questions will appear here when your instructor approves them.",
             )}
           </p>
+          <div className="actions">
+            <Button primary onClick={() => go("courses")}>
+              {t("افتح موادّي", "Open my courses")}
+            </Button>
+          </div>
         </Box>
       </>
     );
@@ -1543,7 +1548,22 @@ export function TutorChat({
   const [thread, T] = useState<any[]>([]),
     [question, Q] = useState(""),
     [busy, B] = useState(false);
-  const ask = async (text: string, style = "short", mode = "chat") => {
+  const [historyError, HE] = useState("");
+  useEffect(() => {
+    let active = true;
+    request("/api/tutor/memory", undefined, lang)
+      .then((r) => {
+        if (active)
+          T(r.messages.map((m: any) => ({ ...m.data, memoryId: m.id })));
+      })
+      .catch((e) => {
+        if (active) HE(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [lang]);
+  const ask = async (text: string, style?: string, mode = "chat") => {
     if (!text.trim()) return;
     B(true);
     try {
@@ -1559,7 +1579,6 @@ export function TutorChat({
             : "en",
           style,
           mode,
-          courseId: "CET351",
         },
         lang,
       );
@@ -1605,6 +1624,47 @@ export function TutorChat({
           {t("إغلاق", "Close")}
         </button>
       </div>
+      <div className="actions" style={{ padding: "0 16px" }}>
+        <Button
+          disabled={busy}
+          onClick={async () => {
+            try {
+              await request(
+                "/api/tutor/memory",
+                { action: "clear-current" },
+                lang,
+              );
+              T([]);
+            } catch (e) {
+              HE((e as Error).message);
+            }
+          }}
+        >
+          {t("محادثة جديدة", "New conversation")}
+        </Button>
+        <Button
+          disabled={busy}
+          onClick={async () => {
+            try {
+              const r = await request(
+                "/api/tutor/memory?archived=1",
+                undefined,
+                lang,
+              );
+              T(r.messages.map((m: any) => ({ ...m.data, memoryId: m.id })));
+            } catch (e) {
+              HE((e as Error).message);
+            }
+          }}
+        >
+          {t("سجل المحادثات", "Conversation history")}
+        </Button>
+      </div>
+      {historyError && (
+        <p className="error" role="alert">
+          {historyError}
+        </p>
+      )}
       <div style={{ overflowY: "auto", padding: "0 16px", flex: 1 }}>
         {concept && (
           <p>

@@ -6,7 +6,7 @@ export async function GET(request: Request) {
     const user = await requireAuth(request);
     delete user.sessionId;
     const inviteOnly = isInviteOnlyPilot();
-    const sandbox = process.env.DEMO_MODE === "true";
+    const sandbox = process.env.DEMO_MODE === "true" && process.env.ACCOUNT_LOGIN !== "1";
     return Response.json(
       {
         user,

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authorizeCourse, type AuthContext } from "./auth";
 import { db } from "./db";
 import { AppError } from "./errors";
-import { majorCourses } from "./sources";
+import { knowledgeCourses } from "./sources";
 import { extractStep } from "./prerequisites";
 import { lectureKey } from "./knowledge-graph";
 import type { BuildJob, BuildDocument } from "./build-job-types";
@@ -125,7 +125,7 @@ export async function changeJob(ctx: AuthContext, raw: unknown) {
         ORDER BY v.id`,[...scope,ids,refs]);
       docs.push(...affected.rows);
     }
-    const referenceCourses = [ctx.courseId, ...(await majorCourses(ctx, tx))];
+    const referenceCourses = [ctx.courseId, ...(await knowledgeCourses(ctx, tx))];
     const referenceSnapshot = (
       await tx.query<{ key: string }>(
         "SELECT md5(coalesce(string_agg(c.id,',' ORDER BY c.id),'')) AS key FROM evidence_chunks c JOIN material_versions v ON v.tenant_id=c.tenant_id AND v.id=c.version_id WHERE v.tenant_id=$1 AND v.course_id=ANY($2::text[]) AND v.current_version AND v.role='umbrella' AND c.status='approved'",

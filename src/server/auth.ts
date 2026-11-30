@@ -22,6 +22,7 @@ export type CourseOperation =
   "read" | "tutor" | "practice" | "generate" | "write" | "review" | "publish";
 export function assertDemoMode(): void {
   if (
+    process.env.ACCOUNT_LOGIN === "1" ||
     process.env.DEMO_MODE !== "true" ||
     process.env.TILWA_ENV === "production" ||
     (process.env.VERCEL_ENV === "production" && !isInviteOnlyPilot())
@@ -102,6 +103,7 @@ export function setCookie(
 export async function createSession(
   tenantId: string,
   userId: string,
+  method: "demo" | "password" = "demo",
 ): Promise<string> {
   secret();
   const id = randomUUID(),
@@ -109,8 +111,8 @@ export async function createSession(
   await db
     .tenant(tenantId)
     .query(
-      "INSERT INTO auth_sessions(tenant_id,id,user_id,expires_at) VALUES($1,$2,$3,$4)",
-      [tenantId, id, userId, new Date(exp * 1000).toISOString()],
+      "INSERT INTO auth_sessions(tenant_id,id,user_id,expires_at,authentication_method) VALUES($1,$2,$3,$4,$5)",
+      [tenantId, id, userId, new Date(exp * 1000).toISOString(), method],
     );
   const payload = Buffer.from(
     JSON.stringify({ tid: tenantId, sid: id, uid: userId, exp }),
@@ -128,26 +130,42 @@ export async function requireAuth(
   const data = decode(token);
   const { rows } = await db
     .tenant(data.tid)
-    .query<{ role: Role; name: { ar: string; en: string } }>(
-      `SELECT m.role,u.name FROM auth_sessions s JOIN memberships m ON m.tenant_id=s.tenant_id AND m.user_id=s.user_id JOIN users u ON u.tenant_id=s.tenant_id AND u.id=s.user_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=$2 AND s.user_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now() AND m.active=true AND (NOT $4::boolean OR t.synthetic=true)`,
-      [data.tid, data.sid, data.uid, isInviteOnlyPilot()],
+    .query<{
+      role: Role;
+      name: { ar: string; en: string };
+      courses: string[];
+      selected_courses: string[] | null;
+    }>(
+      `SELECT m.role,u.name,ARRAY(SELECT c.course_id FROM course_access c WHERE c.tenant_id=s.tenant_id AND c.user_id=s.user_id AND c.active ORDER BY c.course_id) AS courses,
+       (SELECT r.data->'courses' FROM records r WHERE r.tenant_id=s.tenant_id AND r.owner_id=s.user_id AND r.course_id IS NULL AND r.id='student_course_selection:'||s.user_id AND r.kind='student_course_selection') AS selected_courses
+       FROM auth_sessions s JOIN memberships m ON m.tenant_id=s.tenant_id AND m.user_id=s.user_id JOIN users u ON u.tenant_id=s.tenant_id AND u.id=s.user_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=$2 AND s.user_id=$3 AND s.revoked_at IS NULL AND s.expires_at>now() AND m.active=true AND (NOT $4::boolean OR t.synthetic=true) AND (NOT $5::boolean OR (s.authentication_method='password' AND EXISTS(SELECT 1 FROM login_accounts a WHERE a.tenant_id=s.tenant_id AND a.user_id=s.user_id)))`,
+      [
+        data.tid,
+        data.sid,
+        data.uid,
+        isInviteOnlyPilot(),
+        process.env.ACCOUNT_LOGIN === "1",
+      ],
     );
   if (!rows[0]) throw new AppError(401, "UNAUTHORIZED");
   if (roles && !roles.includes(rows[0].role))
     throw new AppError(403, "FORBIDDEN");
   // The open course is the one remembered for this browser, when the user may open it;
   // otherwise the first course of the workspace, never one that merely sorts first.
-  const courses = (
-    await db
-      .tenant(data.tid)
-      .query<{ course_id: string }>(
-        "SELECT course_id FROM course_access WHERE tenant_id=$1 AND user_id=$2 AND active ORDER BY course_id",
-        [data.tid, data.uid],
-      )
-  ).rows.map((r) => r.course_id);
+  const courses =
+    process.env.ACCOUNT_LOGIN === "1" &&
+    rows[0].role === "student" &&
+    rows[0].selected_courses
+      ? rows[0].courses.filter((id) => rows[0].selected_courses!.includes(id))
+      : rows[0].courses;
   // Explicit scope is opt-in for instructor build endpoints; never fall back to another course.
-  const explicit = allowCourseOverride ? request.headers.get("X-Notch-Course") : null;
-  if (explicit && (rows[0].role !== "instructor" || !courses.includes(explicit)))
+  const explicit = allowCourseOverride
+    ? request.headers.get("X-Notch-Course")
+    : null;
+  if (
+    explicit &&
+    (rows[0].role !== "instructor" || !courses.includes(explicit))
+  )
     throw new AppError(403, "FORBIDDEN");
   const wanted = explicit || cookieValue(request, COURSE_COOKIE);
   return {
@@ -183,8 +201,10 @@ export async function authorizeCourseInTransaction(
     can_review: boolean;
     can_publish: boolean;
   }>(
-    `SELECT m.role,c.can_review,c.can_publish FROM memberships m JOIN course_access c ON c.tenant_id=m.tenant_id AND c.user_id=m.user_id WHERE m.tenant_id=$1 AND m.user_id=$2 AND c.course_id=$3 AND m.active AND c.active`,
-    [ctx.tenantId, ctx.userId, courseId],
+    `SELECT m.role,c.can_review,c.can_publish FROM memberships m JOIN course_access c ON c.tenant_id=m.tenant_id AND c.user_id=m.user_id WHERE m.tenant_id=$1 AND m.user_id=$2 AND c.course_id=$3 AND m.active AND c.active
+     AND (NOT $4::boolean OR m.role<>'student' OR NOT EXISTS(SELECT 1 FROM records r WHERE r.tenant_id=$1 AND r.owner_id=$2 AND r.course_id IS NULL AND r.kind='student_course_selection' AND r.id='student_course_selection:'||$2)
+     OR EXISTS(SELECT 1 FROM records r WHERE r.tenant_id=$1 AND r.owner_id=$2 AND r.course_id IS NULL AND r.kind='student_course_selection' AND r.id='student_course_selection:'||$2 AND (r.data->'courses') ? $3))`,
+    [ctx.tenantId, ctx.userId, courseId, process.env.ACCOUNT_LOGIN === "1"],
   );
   const access = rows[0];
   if (!access || access.role !== ctx.role)
@@ -209,6 +229,19 @@ export async function authorizeCourseInTransaction(
   );
   if (exams.length && ["tutor", "practice", "generate"].includes(operation))
     throw new AppError(403, "EXAM_PROTECTED");
+  if (
+    process.env.ACCOUNT_LOGIN === "1" &&
+    ctx.role === "student" &&
+    ["tutor", "practice"].includes(operation)
+  ) {
+    const ready = (
+      await sql.query(
+        "SELECT 1 FROM learner_profiles p WHERE p.tenant_id=$1 AND p.user_id=$2 AND p.onboarded_at IS NOT NULL AND EXISTS(SELECT 1 FROM records r WHERE r.tenant_id=p.tenant_id AND r.owner_id=p.user_id AND r.course_id=$3 AND r.kind='consent' AND r.data->>'platform'='true')",
+        [ctx.tenantId, ctx.userId, courseId],
+      )
+    ).rows;
+    if (!ready.length) throw new AppError(409, "ONBOARDING_REQUIRED");
+  }
   return {
     policyVersion: policies[0].version,
     examMode: exams.length > 0,

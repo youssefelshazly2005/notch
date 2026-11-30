@@ -8,6 +8,7 @@ import { catalogAction } from "../src/server/catalog";
 import {
   approvePendingUmbrella,
   importExtractedPages,
+  knowledgeCourses,
 } from "../src/server/sources";
 import {
   extractPrerequisites,
@@ -111,8 +112,73 @@ beforeAll(async () => {
     if (!("id" in course)) throw new Error("Expected course");
     courses[code] = course.id;
   }
+  // Math is deliberately in another major: discovery must depend on file
+  // evidence and access, never on the academic-structure boundary.
+  const mathMajor = await catalogAction(ctx, {action:"create-major",facultyId:faculty.id,name:"Mathematics department"});
+  if (!("id" in mathMajor)) throw new Error("Expected Math major");
+  await catalogAction(ctx, {action:"assign-course",courseId:courses.M1,majorId:mathMajor.id});
+  await catalogAction(ctx, {action:"assign-course",courseId:courses.ML,majorId:mathMajor.id});
 });
 afterAll(() => db.close());
+it("keeps a cited source label when multiple courses teach the same external prerequisite", async () => {
+  const shared = "Shared AI foundation fixture", target = "ML method fixture";
+  const majorId = (await db.tenant(ctx.tenantId).query<{id:string}>("SELECT data->>'majorId' id FROM records WHERE tenant_id=$1 AND course_id=$2 AND kind='course'",[ctx.tenantId,courses.NN])).rows[0].id;
+  const sources: {code: string; evidence: string; lecture: string}[] = [];
+  for (const code of ["AI-ORIGINAL", "AI-DUPLICATE", "ML-DEPENDENT"]) {
+    const created = await catalogAction(ctx, {action:"create-course",code,title:code,majorId});
+    if (!("id" in created)) throw new Error("Expected course");
+    courses[code] = created.id;
+    const context = {...ctx,courseId:created.id};
+    const upload = await importExtractedPages(context, {mode:"lecture",title:code,pages:[{page:1,text:`${shared} explains intelligent systems. ${target} requires this foundation.`}]});
+    await approvePendingUmbrella(context, upload.id);
+    const evidence = (await db.tenant(ctx.tenantId).query<{id:string}>("SELECT id FROM evidence_chunks WHERE tenant_id=$1 AND version_id=$2",[ctx.tenantId,upload.id])).rows[0].id;
+    sources.push({code,evidence,lecture:upload.sourceKey});
+    await publish(code, code === "ML-DEPENDENT" ? [shared,target] : [shared], code === "ML-DEPENDENT" ? [shared] : [], code === "ML-DEPENDENT" ? [{from:shared,to:target,type:"prerequisite",evidenceIds:[evidence]}] : [], {[code === "ML-DEPENDENT" ? target : shared]:[evidence]});
+  }
+  const dependent = {...ctx,courseId:courses["ML-DEPENDENT"]};
+  const read = () => readKnowledgeGraph(dependent,new URLSearchParams({kind:"lecture",courseId:dependent.courseId,id:sources[2].lecture}));
+  const detail = await read();
+  if (!("requirements" in detail)) throw new Error("Expected requirements");
+  expect(detail.requirements?.[0].course?.id).toBe(courses["AI-ORIGINAL"]);
+  const map = await readKnowledgeGraph(dependent,new URLSearchParams({level:"concept",courseId:dependent.courseId,lectureId:sources[2].lecture}));
+  if (!("nodes" in map)) throw new Error("Expected graph");
+  expect(map.nodes.find(n=>n.id===shared)?.sourceCourse?.id).toBe(courses["AI-ORIGINAL"]);
+  // A dependent concept taught only in the other course is also navigable,
+  // although it has no membership or prerequisite edge in the current course.
+  const remoteOnly = "AI consumer fixture";
+  await publish("AI-ORIGINAL", [shared,target,remoteOnly], [target], [{from:target,to:remoteOnly,type:"prerequisite",evidenceIds:[sources[0].evidence]}], {[shared]:[sources[0].evidence],[remoteOnly]:[sources[0].evidence]});
+  const relatedMap = await readKnowledgeGraph(dependent,new URLSearchParams({level:"concept",courseId:dependent.courseId,lectureId:sources[2].lecture}));
+  if (!("nodes" in relatedMap)) throw new Error("Expected graph");
+  expect(relatedMap.nodes.find(n=>n.id===remoteOnly)).toMatchObject({external:true,sourceCourse:{id:courses["AI-ORIGINAL"],lectureId:sources[0].lecture}});
+  await db.tenant(ctx.tenantId).query("UPDATE km_memberships SET data=data || jsonb_build_object('importedFrom',$4::text) WHERE tenant_id=$1 AND course_id=$2 AND concept_id=$3",[ctx.tenantId,dependent.courseId,shared,courses["AI-DUPLICATE"]]);
+  const explicit = await read();
+  if (!("requirements" in explicit)) throw new Error("Expected requirements");
+  expect(explicit.requirements?.[0].course?.id).toBe(courses["AI-DUPLICATE"]);
+  await db.tenant(ctx.tenantId).query("UPDATE course_access SET active=false WHERE tenant_id=$1 AND user_id=$2 AND course_id=$3",[ctx.tenantId,ctx.userId,courses["AI-DUPLICATE"]]);
+  const revoked = await read();
+  if (!("requirements" in revoked)) throw new Error("Expected requirements");
+  expect(revoked.requirements?.[0].course).toBeUndefined();
+  const reference = await importExtractedPages(dependent, {mode:"umbrella",title:"Reference-only background",rightsConfirmed:true,rightsReference:"Original synthetic fixture",pages:[{page:1,text:"Reference background fixture is a supporting definition used by the ML method fixture."}]});
+  await approvePendingUmbrella(dependent, reference.id);
+  const refEvidence = (await db.tenant(ctx.tenantId).query<{id:string}>("SELECT id FROM evidence_chunks WHERE tenant_id=$1 AND version_id=$2",[ctx.tenantId,reference.id])).rows[0].id;
+  const refOnly = "Reference background fixture";
+  await publish("ML-DEPENDENT", [target,refOnly], [refOnly], [{from:refOnly,to:target,type:"prerequisite",evidenceIds:[refEvidence]}], {[target]:[sources[2].evidence],[refOnly]:[refEvidence]});
+  const referenceMap = await readKnowledgeGraph(dependent,new URLSearchParams({level:"concept",courseId:dependent.courseId,lectureId:sources[2].lecture}));
+  if (!("nodes" in referenceMap)) throw new Error("Expected graph");
+  const referenceNode = referenceMap.nodes.find(n=>n.id===refOnly);
+  expect(referenceNode?.sourceCourse).toBeUndefined();
+  expect(referenceNode?.referenceSource).toMatchObject({id:reference.id,courseId:dependent.courseId,page:1});
+});
+it("discovers readable courses across majors and excludes revoked access", async () => {
+  const viewer = {...ctx,courseId:courses.NN};
+  expect(await knowledgeCourses(viewer)).toEqual(expect.arrayContaining([courses.M1,courses.ML]));
+  await db.tenant(ctx.tenantId).query("UPDATE course_access SET active=false WHERE tenant_id=$1 AND user_id=$2 AND course_id=$3",[ctx.tenantId,ctx.userId,courses.M1]);
+  try {
+    expect(await knowledgeCourses(viewer)).not.toContain(courses.M1);
+  } finally {
+    await db.tenant(ctx.tenantId).query("UPDATE course_access SET active=true WHERE tenant_id=$1 AND user_id=$2 AND course_id=$3",[ctx.tenantId,ctx.userId,courses.M1]);
+  }
+});
 it("resolves reviewed dependencies when the dependent course is published first and keeps unrelated courses independent", async () => {
   await publish(
     "NN",
@@ -295,7 +361,8 @@ it("adds cited requirements from another course to a published lecture without a
         JSON.stringify({ status: "approved", graph: mlGraph }),
       ],
     );
-  expect((await publishKnowledge(ml)).recheckCourses).toEqual([nn.courseId]);
+  expect((await publishKnowledge(ml)).recheckCourses.sort()).toEqual([nn.courseId, ml.courseId].sort());
+  expect(await listJobs(ml)).toMatchObject([{status:"queued", documents:[{recheckPublished:true, automatic:true}]}]);
   expect(await listJobs(nn)).toMatchObject([
     {
       status: "queued",
@@ -457,10 +524,10 @@ it("adds cited requirements from another course to a published lecture without a
     ],
   });
   await approvePendingUmbrella(ml, reference.id);
-  expect((await publishKnowledge(ml)).recheckCourses).toEqual([nn.courseId]);
+  expect((await publishKnowledge(ml)).recheckCourses.sort()).toEqual([nn.courseId, ml.courseId].sort());
   expect(await listJobs(nn)).toHaveLength(2);
   expect((await publishKnowledge(ml)).recheckCourses).toEqual([]);
-  expect(await queueExistingKnowledge(ml)).toEqual([nn.courseId]);
+  expect((await queueExistingKnowledge(ml)).sort()).toEqual([nn.courseId, ml.courseId].sort());
   expect(await queueExistingKnowledge(ml)).toEqual([]);
   const draft = await importExtractedPages(ml, {
     mode: "lecture",

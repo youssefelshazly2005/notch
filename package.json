@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --hostname 0.0.0.0",
-    "build": "next build",
+    "build": "tsx scripts/bootstrap-preview-build.ts && next build",
     "start": "next start --hostname 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -28,6 +28,7 @@
     "@electric-sql/pglite": "^0.5.16",
     "@google/genai": "^3.2.0",
     "@neondatabase/serverless": "^1.2.0",
+    "better-auth": "^1.7.29",
     "fflate": "^0.8.3",
     "https-proxy-agent": "^9.1.0",
     "jose": "^6.2.17",

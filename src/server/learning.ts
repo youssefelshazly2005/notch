@@ -9,6 +9,7 @@ import {
 } from "./auth";
 import { AppError } from "./errors";
 import { getOfficialGrades } from "./sis";
+import { learnerProfile } from "./learner-profile";
 import type { Bilingual } from "./domain-seed";
 const bi = (ar: string, en: string): Bilingual => ({ ar, en });
 export type LearningRecord = {
@@ -325,7 +326,7 @@ async function canSeeStudent(
     if (!a.rows.length) throw new AppError(403, "FORBIDDEN");
   }
 }
-function publicItem(item: LearningRecord): LearningRecord {
+export function publicItem(item: LearningRecord): LearningRecord {
   const { key, rubric, feedback, solution, hints, ...safe } = item.data;
   void hints;
   void key;
@@ -972,6 +973,38 @@ async function recompute(
   );
   return { state, recommendation };
 }
+// Keep the workspace payload to the records its screens actually render. Graph
+// releases, build artifacts and private tutor turns have their own endpoints.
+const WORKSPACE_KINDS = [
+  "announcement",
+  "assignment",
+  "attempt",
+  "calendar",
+  "consent",
+  "course",
+  "course_settings",
+  "diagnosis",
+  "event",
+  "exam",
+  "help_request",
+  "intervention",
+  "item",
+  "mock_result",
+  "nudge",
+  "objective",
+  "override",
+  "portfolio",
+  "posttest_result",
+  "preferences",
+  "progress",
+  "quality",
+  "recommendation",
+  "session",
+  "state",
+  "submission",
+  "survey",
+];
+
 export async function workspace(ctx: AuthContext) {
   await authorizeCourse(ctx, ctx.courseId, "read");
   const conn = db.tenant(ctx.tenantId);
@@ -987,14 +1020,19 @@ export async function workspace(ctx: AuthContext) {
   else
     students = (
       await conn.query<{ user_id: string }>(
-        "SELECT user_id FROM course_access WHERE tenant_id=$1 AND course_id=$2 AND access_role=$3 AND active=true",
-        [ctx.tenantId, ctx.courseId, "student"],
+        "SELECT user_id FROM course_access c WHERE tenant_id=$1 AND course_id=$2 AND access_role=$3 AND active=true AND (NOT $4::boolean OR EXISTS(SELECT 1 FROM login_accounts a WHERE a.tenant_id=c.tenant_id AND a.user_id=c.user_id))",
+        [
+          ctx.tenantId,
+          ctx.courseId,
+          "student",
+          process.env.ACCOUNT_LOGIN === "1",
+        ],
       )
     ).rows.map((r) => r.user_id);
   const all = (
     await conn.query<Row>(
-      "SELECT * FROM records WHERE tenant_id=$1 AND course_id=$2 AND (owner_id IS NULL OR owner_id=ANY($3::text[])) ORDER BY created_at,id",
-      [ctx.tenantId, ctx.courseId, students],
+      "SELECT * FROM records WHERE tenant_id=$1 AND course_id=$2 AND (owner_id IS NULL OR owner_id=ANY($3::text[])) AND kind=ANY($4::text[]) ORDER BY created_at,id",
+      [ctx.tenantId, ctx.courseId, students, WORKSPACE_KINDS],
     )
   ).rows.map(toRecord);
   const of = (kind: string) => all.filter((r) => r.kind === kind);
@@ -1099,9 +1137,29 @@ export async function workspace(ctx: AuthContext) {
       : ctx.role === "instructor"
         ? bi("د. أحمد · مدرس المقرر", "Dr. Ahmed · Course instructor")
         : bi("د. مريم · المرشد الأكاديمي", "Dr. Mariam · Academic advisor");
+  const [profile, grades, path, reviewsDue, checks] = await Promise.all([
+    ctx.role === "student" ? learnerProfile(ctx) : Promise.resolve(null),
+    Promise.all(students.map((id) => getOfficialGrades(ctx.tenantId, id))).then(
+      (rows) => rows.flat(),
+    ),
+    ctx.role === "student"
+      ? learningPath(conn, ctx, ctx.userId)
+      : Promise.resolve(undefined),
+    ctx.role === "student"
+      ? dueReviews(conn, ctx).then((rows) => rows.length)
+      : Promise.resolve(undefined),
+    ctx.role === "student"
+      ? lectureChecks(
+          conn,
+          ctx,
+          of("mock_result").filter((r) => r.ownerId === ctx.userId),
+        )
+      : Promise.resolve(undefined),
+  ]);
   return {
     mode: process.env.LOCAL_DATABASE === "1" ? "local" : "neon",
-    user: { id: ctx.userId, role: ctx.role, name: roleName },
+    user: { id: ctx.userId, role: ctx.role, name: ctx.name ?? roleName },
+    learnerProfile: profile,
     students,
     courses: of("course"),
     sessions: of("session").filter(
@@ -1119,15 +1177,15 @@ export async function workspace(ctx: AuthContext) {
     portfolio: of("portfolio"),
     interventions,
     qms: ctx.role === "instructor" ? qms : null,
-    preferences: of("preferences").find((r) => r.ownerId === ctx.userId)
-      ?.data ?? {
-      lessonLanguage: "mixed",
-      presentation: "steps",
-      uiLanguage: "en",
+    preferences: {
+      ...(of("preferences").find((r) => r.ownerId === ctx.userId)?.data ?? {
+        lessonLanguage: "mixed",
+        presentation: "steps",
+        uiLanguage: "en",
+      }),
+      ...profile?.preferences,
     },
-    grades: await Promise.all(
-      students.map((id) => getOfficialGrades(ctx.tenantId, id)),
-    ).then((a) => a.flat()),
+    grades,
     progress: of("progress"),
     attempts: of("attempt").map((r) => ({
       ...r,
@@ -1136,29 +1194,18 @@ export async function workspace(ctx: AuthContext) {
     examMode: protectedExam,
     diagnoses: of("diagnosis"),
     helpRequests: ctx.role === "instructor" ? of("help_request") : undefined,
-    path:
-      ctx.role === "student"
-        ? await learningPath(conn, ctx, ctx.userId)
-        : undefined,
+    path,
     exams: of("exam"),
     readiness:
       ctx.role === "student"
         ? examReadiness(of("exam"), of("state"), of("objective"))
         : undefined,
-    reviewsDue:
-      ctx.role === "student" ? (await dueReviews(conn, ctx)).length : undefined,
+    reviewsDue,
     settings: of("course_settings")[0]?.data ?? {
       tutorStrictness: "hints-then-answer",
     },
     mockResults: of("mock_result"),
-    lectureChecks:
-      ctx.role === "student"
-        ? await lectureChecks(
-            conn,
-            ctx,
-            of("mock_result").filter((r) => r.ownerId === ctx.userId),
-          )
-        : undefined,
+    lectureChecks: checks,
     nudges: ctx.role === "student" ? of("nudge") : undefined,
     consent:
       ctx.role === "student"

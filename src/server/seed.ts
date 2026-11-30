@@ -4,6 +4,7 @@ import { hashCode, assertDemoMode, isInviteOnlyPilot, type Role } from "./auth";
 import { AppError } from "./errors";
 import { seedDomain } from "./domain-seed";
 import { seedSis } from "./sis";
+import { normalizeWorkspaceCode } from "@/lib/workspace-recovery";
 export interface Workspace {
   tenantId: string;
   workspaceCode: string;
@@ -12,6 +13,7 @@ export interface Workspace {
 export async function resolveWorkspace(
   workspaceCode: string,
 ): Promise<Workspace> {
+  workspaceCode = normalizeWorkspaceCode(workspaceCode);
   if (workspaceCode.length < 16 || workspaceCode.length > 128)
     throw new AppError(401, "INVALID_WORKSPACE");
   const { rows } = await db.query<{ tenant_id: string }>(

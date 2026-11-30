@@ -105,6 +105,18 @@ export async function catalog(ctx: AuthContext) {
       )
     ).rows.map((r) => r.course_id),
   );
+  if (process.env.ACCOUNT_LOGIN === "1" && ctx.role === "student") {
+    const selected = (
+      await conn.query<{ data: { courses?: string[] } }>(
+        "SELECT data FROM records WHERE tenant_id=$1 AND owner_id=$2 AND course_id IS NULL AND id=$3 AND kind='student_course_selection'",
+        [ctx.tenantId, ctx.userId, `student_course_selection:${ctx.userId}`],
+      )
+    ).rows[0];
+    if (selected) {
+      const chosen = new Set(selected.data.courses ?? []);
+      for (const id of mine) if (!chosen.has(id)) mine.delete(id);
+    }
+  }
   const majors = rows
     .filter((r) => r.kind === "major")
     .map((r) => ({ id: r.id, name: r.data.name, facultyId: r.data.facultyId }));
@@ -257,7 +269,8 @@ export async function catalogAction(ctx: AuthContext, raw: unknown) {
       const listed = (await catalog(ctx)).courses.find(
         (c) => c.id === a.courseId,
       );
-      if (listed?.locked) throw new AppError(403, "COURSE_LOCKED");
+      if (!listed) throw new AppError(403, "COURSE_FORBIDDEN");
+      if (listed.locked) throw new AppError(403, "COURSE_LOCKED");
     }
     return { courseId: a.courseId };
   }
@@ -333,8 +346,9 @@ export async function catalogAction(ctx: AuthContext, raw: unknown) {
       // Testing phase: everyone in the workspace can open every course in their own role.
       await tx.query(
         `INSERT INTO course_access(tenant_id,user_id,course_id,access_role,can_review,can_publish)
-         SELECT tenant_id,user_id,$2,role,role='instructor',role='instructor' FROM memberships WHERE tenant_id=$1 AND active`,
-        [ctx.tenantId, courseId],
+         SELECT tenant_id,user_id,$2,role,role='instructor',role='instructor' FROM memberships WHERE tenant_id=$1 AND active
+         AND (NOT $3::boolean OR user_id=$4 OR role='advisor')`,
+        [ctx.tenantId, courseId, process.env.ACCOUNT_LOGIN === "1", ctx.userId],
       );
       return courseId;
     };
@@ -771,6 +785,7 @@ export async function unionTree(
  * People, their roles and (unless asked otherwise) the academic structure stay.
  */
 async function resetWorkspace(ctx: AuthContext, keepStructure: boolean) {
+  if (process.env.ACCOUNT_LOGIN === "1") throw new AppError(403, "FORBIDDEN");
   const conn = db.tenant(ctx.tenantId);
   const synthetic = await conn.query(
     "SELECT 1 FROM tenants WHERE id=$1 AND synthetic=true",
